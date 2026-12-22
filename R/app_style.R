@@ -5,7 +5,8 @@
 #   - dark navy sidebar in both themes; white / graphite panels
 #   - every section has its own color, so pages are not uniform:
 #       Forecasting = teal, Aggregate Planning = amber,
-#       Learning Curve = violet, Home / Data Library = blue
+#       Facility Layout = green, Facility Location = rose,
+#       Inventory Planning = blue, Home / Data Library = indigo
 #   - typefaces: Manrope (titles and figures), IBM Plex Sans (text)
 #   - Home: small module tiles; a tile with methods opens a panel that
 #     branches out below the tiles, so many modules fit on one screen
@@ -52,12 +53,16 @@ app_style_css <- function() {
     /* section colors (light, then dark) */
     .theme-forecast { --accent: #0e7490; --accent-rgb: 14, 116, 144; --accent-2: #06b6d4; }
     .theme-plan     { --accent: #c2410c; --accent-rgb: 194, 65, 12; --accent-2: #f59e0b; }
-    .theme-learn    { --accent: #7c3aed; --accent-rgb: 124, 58, 237; --accent-2: #c084fc; }
+    .theme-layout    { --accent: #047857; --accent-rgb: 4, 120, 87; --accent-2: #10b981; }
+    .theme-location  { --accent: #be123c; --accent-rgb: 190, 18, 60; --accent-2: #fb7185; }
+    .theme-inventory { --accent: #1d4ed8; --accent-rgb: 29, 78, 216; --accent-2: #60a5fa; }
     :root[data-theme=dark] .theme-forecast { --accent: #22d3ee; --accent-rgb: 34, 211, 238; --accent-2: #67e8f9; }
     :root[data-theme=dark] .theme-plan     { --accent: #fb923c; --accent-rgb: 251, 146, 60; --accent-2: #fbbf24; }
-    :root[data-theme=dark] .theme-learn    { --accent: #a78bfa; --accent-rgb: 167, 139, 250; --accent-2: #e879f9; }
+    :root[data-theme=dark] .theme-layout    { --accent: #34d399; --accent-rgb: 52, 211, 153; --accent-2: #6ee7b7; }
+    :root[data-theme=dark] .theme-location  { --accent: #fb7185; --accent-rgb: 251, 113, 133; --accent-2: #fda4af; }
+    :root[data-theme=dark] .theme-inventory { --accent: #60a5fa; --accent-rgb: 96, 165, 250; --accent-2: #93c5fd; }
     /* tints follow the section color, so they are computed on each section element */
-    :root, .theme-forecast, .theme-plan, .theme-learn {
+    :root, .theme-forecast, .theme-plan, .theme-layout, .theme-location, .theme-inventory {
       --soft: rgba(var(--accent-rgb), .08); --soft-2: rgba(var(--accent-rgb), .15); --ring: rgba(var(--accent-rgb), .22); }
 
     html, body { font-family: var(--font) !important; }
@@ -81,7 +86,9 @@ app_style_css <- function() {
       margin: 0 0 18px !important; padding: 0 !important; border: none !important; }
     .result-title::before { content: ''; width: 5px; height: 1.1em; flex: none; border-radius: 3px; background: linear-gradient(180deg, var(--accent-2), var(--accent)); }
     .result-title:empty, .result-title:has(> .shiny-text-output:empty), .result-title:has(> .shiny-html-output:empty),
-    .col-sm-8 h4:empty, .table-head h4:empty, .col-sm-8 h4:has(> .shiny-text-output:empty) { display: none !important; }
+    .col-sm-8 h4:empty, .table-head h4:empty, .col-sm-8 h4:has(> .shiny-text-output:empty) {
+      /* not display: none - Shiny never computes a hidden output, so the title would stay empty */
+      height: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; overflow: hidden !important; }
     .col-sm-8 > h4, .col-sm-8 h4, .table-head h4 {
       font-size: .72rem !important; font-weight: 600 !important; text-transform: uppercase; letter-spacing: .08em !important;
       color: var(--muted) !important; margin: 28px 0 10px !important; display: flex; align-items: center; gap: 12px; }
@@ -255,6 +262,42 @@ app_style_css <- function() {
     table.shiny-table tbody tr:hover { background: var(--hover) !important; }
     table.shiny-table tbody td:first-child { color: var(--ink-2) !important; font-weight: 500; }
 
+    table.result-table th.num, table.result-table td.num { text-align: right; }
+    table.result-table td.m-hl { background: rgba(var(--warn-rgb), .28) !important; font-weight: 700; }
+    table.result-table td.m-best { background: rgba(var(--ok-rgb), .2) !important; font-weight: 700; }
+    table.result-table td.m-total { background: rgba(var(--accent-rgb), .06) !important; font-weight: 700; }
+    table.result-table td.m-zero { color: var(--accent) !important; font-weight: 700; }
+    table.result-table td.m-cover { background: rgba(var(--accent-rgb), .13) !important; }
+    table.result-table td.m-cross { background: rgba(var(--accent-rgb), .32) !important; }
+    table.result-table td.m-classA { color: #2f6fd8 !important; font-weight: 800; }
+    table.result-table td.m-classB { color: #cf6f12 !important; font-weight: 800; }
+    table.result-table td.m-classC { color: var(--muted) !important; font-weight: 800; }
+
+    /* ---------- editable tables ---------- */
+    .grid-block { margin-bottom: 14px; }
+    .grid-scroll { overflow-x: auto; border: 1px solid var(--line-strong); border-radius: var(--r-sm); margin-top: 6px; background: var(--card); }
+    table.grid-input { border-collapse: collapse; width: 100%; font-size: .8rem; font-variant-numeric: tabular-nums; }
+    table.grid-input th { background: rgba(var(--accent-rgb), .07); color: var(--accent); font-size: .7rem; font-weight: 600; padding: 5px 7px; text-align: left; white-space: nowrap; border: 1px solid var(--line); }
+    table.grid-input td { padding: 0; border: 1px solid var(--line); min-width: 58px; }
+    table.grid-input td.closed { background: var(--line-2); color: var(--faint); text-align: center; }
+    table.grid-input input { width: 100%; min-width: 58px; border: 0; background: transparent; color: var(--ink); padding: 6px 7px; font: inherit; }
+    table.grid-input input:focus { outline: 2px solid var(--accent) !important; outline-offset: -2px; background: var(--soft); }
+    table.grid-input[data-grid$=scores-cells] td:first-child input, table.grid-input[data-grid$=points-cells] td:first-child input { min-width: 104px; }
+    .grid-actions { display: flex; gap: 16px; font-size: .78rem; margin-top: 5px; }
+    .with-unit .control-label { white-space: nowrap; }
+    .nav-pills { gap: 6px; margin-bottom: 16px; }
+    .nav-pills .nav-link { color: var(--ink-2); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 6px 16px; font-weight: 600; font-size: .84rem; }
+    .nav-pills .nav-link.active { background: var(--accent) !important; border-color: var(--accent); color: var(--on-accent) !important; }
+
+    /* ---------- one-sentence summary and warnings ---------- */
+    .policy-sentence, .input-warning { border-radius: var(--r); padding: 13px 16px; margin: 0 0 14px; line-height: 1.5; color: var(--ink); }
+    .policy-sentence { background: rgba(var(--ok-rgb), .1); border: 1px solid rgba(var(--ok-rgb), .3); border-left: 4px solid var(--ok); font-weight: 600; }
+    .input-warning { background: rgba(var(--warn-rgb), .12); border: 1px solid rgba(var(--warn-rgb), .4); border-left: 4px solid var(--warn); font-weight: 600; }
+    .input-warning i { color: var(--warn); margin-right: 9px; }
+    .head-buttons { display: flex; gap: 8px; }
+    .step { margin-bottom: 18px; } .step .result-note { margin-bottom: 6px; }
+    .col-sm-8:has(.input-warning) > h4, .col-sm-8:has(.input-warning) > .table-head, .col-sm-8:has(.input-warning) > p.result-note { display: none !important; }
+
     /* ---------- empty states / drop areas ---------- */
     .empty-state { background: var(--card) !important; border: 1.5px dashed var(--line-strong) !important; border-radius: var(--r-lg) !important;
       padding: 46px 24px !important; color: var(--muted) !important; font-size: .875rem; transition: border-color .15s, background-color .15s !important; }
@@ -378,15 +421,6 @@ app_style_css <- function() {
     .info-title { font-family: var(--display) !important; font-weight: 800 !important; font-size: 1.75rem !important;
       letter-spacing: -.025em; color: var(--ink) !important; margin: 0 !important; display: flex; align-items: center; gap: 12px; }
     .info-title::before { content: ''; width: 6px; height: 1.1em; border-radius: 3px; background: linear-gradient(180deg, var(--accent-2), var(--accent)); }
-    /* language: English unless Turkish is chosen */
-    :root:not([data-lang=tr]) [data-lang=tr], :root[data-lang=tr] [data-lang=en] { display: none !important; }
-    .lang-switch { display: inline-flex; padding: 3px; gap: 2px; background: var(--card); border: 1px solid var(--line);
-      border-radius: 999px; box-shadow: var(--shadow); }
-    .lang-btn { border: none; background: transparent; color: var(--muted); font: 600 .8rem/1 var(--font); padding: 8px 14px;
-      border-radius: 999px; cursor: pointer; transition: background-color .15s, color .15s; }
-    .lang-btn:hover { color: var(--ink); }
-    :root:not([data-lang=tr]) .lang-btn[data-set-lang=en], :root[data-lang=tr] .lang-btn[data-set-lang=tr] {
-      background: linear-gradient(135deg, var(--accent-2), var(--accent)); color: #fff; }
     .steps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; gap: 10px; }
     .steps li { counter-increment: step; position: relative; display: flex; align-items: flex-start; gap: 14px; padding: 14px 18px;
       background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow);
@@ -427,7 +461,6 @@ app_style_css <- function() {
         font-size: .84rem; font-weight: 500; transition: background-color .15s, color .15s; }
       .navbar .nav-link:hover { background: rgba(255, 255, 255, .05); }
       .navbar .nav-link.active { background: linear-gradient(90deg, rgba(129, 140, 248, .32), rgba(129, 140, 248, .06)) !important; box-shadow: inset 3px 0 0 #a5b4fc !important; color: #fff !important; }
-      .navbar .navbar-nav > li:has(> a[data-value=\"Learning Curve\"]) > .nav-link.active { background: linear-gradient(90deg, rgba(192, 132, 252, .32), rgba(192, 132, 252, .06)) !important; box-shadow: inset 3px 0 0 #c084fc !important; }
       .navbar .dropdown { margin-top: 16px; }
       .navbar .dropdown-toggle { font-size: .68rem; text-transform: uppercase; letter-spacing: .12em; font-weight: 600;
         color: var(--side-head) !important; cursor: pointer; background: transparent !important; box-shadow: none !important;
@@ -435,6 +468,9 @@ app_style_css <- function() {
       .navbar .dropdown-toggle::before { content: ''; width: 8px; height: 8px; flex: none; border-radius: 3px; background: #818cf8; }
       .navbar .navbar-nav > li.dropdown:has(a[data-value=\"Moving Average\"]) .dropdown-toggle::before { background: linear-gradient(135deg, #67e8f9, #0891b2); }
       .navbar .navbar-nav > li.dropdown:has(a[data-value=\"Data and Costs\"]) .dropdown-toggle::before { background: linear-gradient(135deg, #fbbf24, #ea580c); }
+      .navbar .navbar-nav > li.dropdown:has(a[data-value=\"From-To Chart\"]) .dropdown-toggle::before { background: linear-gradient(135deg, #6ee7b7, #047857); }
+      .navbar .navbar-nav > li.dropdown:has(a[data-value=\"Single New Facility\"]) .dropdown-toggle::before { background: linear-gradient(135deg, #fda4af, #be123c); }
+      .navbar .navbar-nav > li.dropdown:has(a[data-value=\"ABC Analysis\"]) .dropdown-toggle::before { background: linear-gradient(135deg, #93c5fd, #1d4ed8); }
       .navbar .dropdown-toggle:hover { color: #c7d0dc !important; background: transparent !important; }
       .navbar .dropdown-toggle::after { margin-left: auto; transition: transform .2s; opacity: .7; }
       .navbar .dropdown.nav-collapsed .dropdown-toggle::after { transform: rotate(-90deg); }
@@ -450,6 +486,9 @@ app_style_css <- function() {
       .navbar .dropdown-item.active { color: #fff !important; font-weight: 500; background: var(--side-2) !important; }
       .navbar .navbar-nav > li.dropdown:has(a[data-value=\"Moving Average\"]) .dropdown-item.active { box-shadow: inset 3px 0 0 #22d3ee; background: linear-gradient(90deg, rgba(34, 211, 238, .26), rgba(34, 211, 238, .04)) !important; }
       .navbar .navbar-nav > li.dropdown:has(a[data-value=\"Data and Costs\"]) .dropdown-item.active { box-shadow: inset 3px 0 0 #fbbf24; background: linear-gradient(90deg, rgba(251, 146, 60, .26), rgba(251, 146, 60, .04)) !important; }
+      .navbar .navbar-nav > li.dropdown:has(a[data-value=\"From-To Chart\"]) .dropdown-item.active { box-shadow: inset 3px 0 0 #34d399; background: linear-gradient(90deg, rgba(52, 211, 153, .26), rgba(52, 211, 153, .04)) !important; }
+      .navbar .navbar-nav > li.dropdown:has(a[data-value=\"Single New Facility\"]) .dropdown-item.active { box-shadow: inset 3px 0 0 #fb7185; background: linear-gradient(90deg, rgba(251, 113, 133, .26), rgba(251, 113, 133, .04)) !important; }
+      .navbar .navbar-nav > li.dropdown:has(a[data-value=\"ABC Analysis\"]) .dropdown-item.active { box-shadow: inset 3px 0 0 #60a5fa; background: linear-gradient(90deg, rgba(96, 165, 250, .26), rgba(96, 165, 250, .04)) !important; }
       .container-fluid > .tab-content { padding: 28px 30px 48px !important; }
       html.shiny-busy body::before { margin-left: 252px; }
     }
@@ -481,7 +520,7 @@ app_style_css <- function() {
   ")))
 }
 
-# Puts the section class (theme-forecast / theme-plan / theme-learn) on every tab,
+# Puts the section class (theme-forecast / theme-plan / theme-layout / ...) on every tab,
 # adds the light / dark theme switch, opens the branch panel of a module tile on
 # the Home page (one at a time), counts the numbers in the summary tiles up, and
 # lets the section headers of the left sidebar fold their list.
@@ -511,28 +550,19 @@ app_style_js <- function() {
         document.body.appendChild(b);
       }
 
-      // ---- language of the How to use page: English by default, the choice is kept ----
-      try { if (localStorage.getItem('pp-lang') === 'tr') root.setAttribute('data-lang', 'tr'); } catch (e) {}
-      document.addEventListener('click', function (e) {
-        var b = e.target.closest && e.target.closest('.lang-btn[data-set-lang]');
-        if (!b) return;
-        var l = b.getAttribute('data-set-lang');
-        if (l === 'tr') root.setAttribute('data-lang', 'tr'); else root.removeAttribute('data-lang');
-        try { localStorage.setItem('pp-lang', l); } catch (e2) {}
-      });
-
       // ---- section colors ----
       function themeTabs() {
         document.querySelectorAll('.navbar .dropdown').forEach(function (dd) {
           var t = dd.querySelector('.dropdown-toggle');
-          var cls = t && /Forecast/i.test(t.textContent) ? 'theme-forecast' : 'theme-plan';
+          var name = t ? t.textContent : '';
+          var cls = /Forecast/i.test(name) ? 'theme-forecast' : /Layout/i.test(name) ? 'theme-layout' :
+                    /Location/i.test(name) ? 'theme-location' : /Inventory/i.test(name) ? 'theme-inventory' : 'theme-plan';
           dd.querySelectorAll('a[data-value]').forEach(function (a) {
             document.querySelectorAll('.tab-pane[data-value]').forEach(function (p) {
               if (p.getAttribute('data-value') === a.getAttribute('data-value')) p.classList.add(cls);
             });
           });
         });
-        document.querySelectorAll('.tab-pane[data-value=\"Learning Curve\"]').forEach(function (p) { p.classList.add('theme-learn'); });
       }
 
       // ---- Home: the open module tile shows its branch panel below the tiles ----

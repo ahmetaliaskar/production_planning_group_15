@@ -107,10 +107,10 @@ example_library <- function() {
 # 'densepack' is the example of the 'Data and Costs' tab.
 # Checked costs (whole workers):
 #   chase      chase 19,600 = LP 19,600     level 400,500   mixed 407,150
-#   level      level 9,541 ~ LP 9,403       chase 405,618   mixed 98,173
-#   mixed      mixed 66,656 ~ LP 64,218     chase 86,348    level 180,056
-#   lp         LP 359,345                   level 407,456   transport 389,496
-#   transport  transport 365,990 = LP 365,990   level 460,456
+#   level      level 9,841 ~ LP 9,703       chase 403,925   mixed 98,473
+#   mixed      mixed 66,656 ~ LP 64,219     chase 83,704    level 180,056
+#   lp         LP 360,145                   level 408,256   transport 390,296
+#   transport  transport 366,790 = LP 366,790   level 461,256
 # ---------------------------------------------------------------------
 example_aggregate_scenarios <- function() {
   months <- c("January", "February", "March", "April", "May", "June", "July",

@@ -16,12 +16,14 @@ Shiny application for the Production Planning course (Nahmias).
 | Menu | Tabs |
 |---|---|
 | Home | Overview and the modules (click a module to see its methods) |
-| How to use | Short guide in English and Turkish (language switch) |
+| How to use | Short guide |
 | Group members | The members of Group 15 |
 | Data Library | Load many files or a folder once; preview the datasets |
-| Learning Curve | Learning curve |
 | Forecasting (Assignment 2) | Moving Average, Weighted Moving Average, Simple Exponential Smoothing, Seasonal Factors (Quick and Dirty), Holt's Method, Seasonal Decomposition, Winters' Method, AR, MA, ARMA, ARIMA, **Compare Methods** |
 | Aggregate Planning (Assignment 3) | Data and Costs, Zero-Inventory (Chase) Plan, Constant-Workforce (Level) Plan, Mixed Plan, Linear Programming, Transportation Method, Disaggregation (Square-Root Rule), **Compare Plans** |
+| Facility Layout (Assignment 4) | From-To Chart, Assignment Model (Hungarian method), Pairwise Exchange (CRAFT idea) |
+| Facility Location (Assignment 4) | Factor Rating and Break-Even, Load-Distance and Centre of Gravity, Single New Facility |
+| Inventory Planning (Assignment 5) | ABC Analysis, EOQ and Reorder Point, Production Lot Size (EPQ), Quantity Discount (all units), Single Period (Newsvendor) |
 
 Features for everyday use:
 
@@ -46,6 +48,8 @@ R/
   app_theme.R           theme, colors, chart style and the Home page
   example_data.R        built-in example data
   data_library.R        the Data Library (many files / a folder, every sheet a dataset)
+  grid_input.R          editable tables, input checks, result tables (layout, location, inventory)
+  inventory_common.R    time units, the item list and the common inputs of inventory planning
   help_texts.R          help texts of the (?) signs
   <method>.R            one module per method (<method>_ui / <method>_server)
 ```
@@ -62,6 +66,8 @@ Example files are in the `data/` folder:
 | `forecast_example.xlsx` / `.csv` | Forecasting tabs | 24 quarters; columns `Stationary`, `Trend`, `Seasonal` |
 | `aggregate_example.xlsx` / `.csv` | Aggregate Planning - Data and Costs | 6 months; `Month`, `Demand`, `Working days` |
 | `company_data.xlsx` | Data Library (several sheets) | Monthly sales of 4 products (stable, growing, seasonal, growing + seasonal; 36 months), quarterly sales (24 quarters), a 12-month aggregate plan, product families |
+| `inventory_items.xlsx` / `.csv` | Inventory Planning tabs | 12 items; item code, annual demand, unit cost, ordering cost, interest rate, lead time, production rate |
+| `newsvendor_demand.csv` | Single Period (Newsvendor), discrete table | Demand values and their frequency |
 | `weekly_demand.csv` | Any forecasting tab | 52 weeks of demand |
 
 Tip: load the whole `data/` folder in the **Data Library** tab with "Add a whole folder".
@@ -69,4 +75,7 @@ Tip: load the whole `data/` folder in the **Data Library** tab with "Add a whole
 - Forecasting: an Excel (.xlsx, .xls) or .csv file with one or more numeric columns;
   the series is chosen in the app.
 - Aggregate planning: period names, demand forecasts and working days.
+- Inventory planning: item code, annual demand and unit cost; the other columns are optional.
+  An item list uploaded in one Inventory Planning tab is used by all of them.
+- Facility layout and location: type in the tables or paste a block copied from Excel.
 - csv files saved by a Turkish Excel (";" separator, "," decimals) are also accepted.

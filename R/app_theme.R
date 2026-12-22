@@ -332,9 +332,6 @@ fmt_num <- function(x, digits = 2) {
 #   modules: named list of groups -> c(button label = tab name); clicking the
 #            tile opens a panel below the tiles with these buttons.
 home_modules <- function() list(
-  list(key = "learning", glyph = "<svg viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 5v21h21\"/><path d=\"M9.5 8c1.6 7 5 12.5 14.5 13.5\"/><circle cx=\"9.8\" cy=\"9\" r=\"1.6\" fill=\"currentColor\"/><circle cx=\"13.6\" cy=\"16.2\" r=\"1.6\" fill=\"currentColor\"/><circle cx=\"20\" cy=\"20.6\" r=\"1.6\" fill=\"currentColor\"/></svg>", title = "Learning Curve",
-       items = list("Time per unit for a chosen learning rate"),
-       goto = "Learning Curve", icon_name = "graduation-cap", theme = "theme-learn"),
   list(key = "forecasting", glyph = "<svg viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 22l4.5-5 4 3 5.5-8\"/><path d=\"M18 12l3.5-2.5 3 1.5 3.5-4\" stroke-dasharray=\"0.1 4.2\" stroke-width=\"3\"/><circle cx=\"18\" cy=\"12\" r=\"2.2\" fill=\"currentColor\"/><path d=\"M4 27h24\" opacity=\".55\"/></svg>", title = "Forecasting",
        items = list("Moving average, weighted moving average, exponential smoothing",
                     "Seasonal factors and seasonal decomposition",
@@ -364,7 +361,36 @@ home_modules <- function() list(
                             "Transportation" = "Transportation Method"),
          "Disaggregation" = c("Square-Root Rule" = "Disaggregation (Square-Root Rule)"),
          "Comparison" = c("Compare Plans" = "Compare Plans")),
-       icon_name = "industry", theme = "theme-plan")
+       icon_name = "industry", theme = "theme-plan"),
+  list(key = "layout", glyph = "<svg viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"5\" y=\"5\" width=\"22\" height=\"22\" rx=\"2\"/><path d=\"M15 5v10M5 15h10M15 20v7M20 15h7\"/><circle cx=\"21\" cy=\"21\" r=\"1.4\" fill=\"currentColor\"/></svg>", title = "Facility Layout",
+       items = list("From-to chart with the materials handling cost",
+                    "Machines to locations with the Hungarian method",
+                    "Pairwise exchange of departments (CRAFT idea)"),
+       modules = list(
+         "Methods" = c("From-To Chart" = "From-To Chart",
+                       "Assignment Model" = "Assignment Model",
+                       "Pairwise Exchange" = "Pairwise Exchange (CRAFT)")),
+       icon_name = "table-cells-large", theme = "theme-layout"),
+  list(key = "location", glyph = "<svg viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M16 27s8-7.4 8-13.6A8 8 0 0 0 8 13.4C8 19.6 16 27 16 27z\"/><circle cx=\"16\" cy=\"13.2\" r=\"2.8\" fill=\"currentColor\"/></svg>", title = "Facility Location",
+       items = list("Weighted factor rating and break-even analysis",
+                    "Load-distance score and centre of gravity",
+                    "One new facility: rectilinear and Euclidean distance"),
+       modules = list(
+         "Compare candidate sites" = c("Factor Rating and Break-Even" = "Factor Rating and Break-Even",
+                                       "Load-Distance" = "Load-Distance and Centre of Gravity"),
+         "Find the best point" = c("Single New Facility" = "Single New Facility")),
+       icon_name = "location-dot", theme = "theme-location"),
+  list(key = "inventory", glyph = "<svg viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 5v22h22\"/><path d=\"M8.5 9l6 13V9l6 13V9l5 10.5\"/><path d=\"M8.5 18h17\" stroke-width=\"1.8\" stroke-dasharray=\"2 2.6\" opacity=\".8\"/></svg>", title = "Inventory Planning",
+       items = list("ABC analysis of an item list",
+                    "How much and when to order: EOQ, production lot size, quantity discount",
+                    "Single period model (newsvendor)"),
+       modules = list(
+         "Item classes" = c("ABC Analysis" = "ABC Analysis"),
+         "Known demand" = c("EOQ and Reorder Point" = "EOQ and Reorder Point",
+                            "Production Lot Size" = "Production Lot Size (EPQ)",
+                            "Quantity Discount" = "Quantity Discount"),
+         "Uncertain demand" = c("Newsvendor" = "Single Period (Newsvendor)")),
+       icon_name = "boxes-stacked", theme = "theme-inventory")
 )
 
 # Small tile of one module. A tile with methods opens / closes its branch panel;
@@ -400,10 +426,12 @@ home_ui <- function() {
   fluidPage(
     div(class = "hero",
         h1("Production Planning"),
-        p("Group 15 \u2014 tools for forecasting and aggregate planning, following Nahmias' Production and Operations Analysis."),
+        p("Group 15 \u2014 tools for forecasting, aggregate planning, facility layout and location, and inventory planning, following Nahmias' Production and Operations Analysis."),
         div(class = "hero-chips",
             span(class = "hero-chip", icon("chart-line"), " 12 forecasting methods"),
             span(class = "hero-chip", icon("industry"), " 6 planning methods"),
+            span(class = "hero-chip", icon("location-dot"), " 6 layout and location tools"),
+            span(class = "hero-chip", icon("boxes-stacked"), " 5 inventory tools"),
             span(class = "hero-chip", icon("file-excel"), " Excel in & out"),
             span(class = "hero-chip", icon("flask"), " Hold-out testing"))),
     div(class = "module-hub",
@@ -415,32 +443,19 @@ home_ui <- function() {
 
 
 # ---------------------------------------------------------------------
-# 5) HOW TO USE (English / Turkish) AND GROUP MEMBERS
+# 5) HOW TO USE AND GROUP MEMBERS
 # ---------------------------------------------------------------------
-# Each text is given in both languages; the language switch shows one of them
-# (the choice is kept in the browser, English by default).
 how_to_ui <- function() {
-  steps <- list(
-    en = c("Choose a method from the menu on the left (or click a module on the Home page).",
-           "Have many files? Load them all (or a whole folder) once in 'Data Library', then pick a dataset in any tab.",
-           "Upload an Excel (.xlsx) or .csv file and pick the data column.",
-           "Enter the parameters or let the app search for the best values.",
-           "Aggregate Planning: enter the data once in 'Data and Costs'; every plan uses it."),
-    tr = c("Soldaki men\u00fcden bir y\u00f6ntem se\u00e7in (ya da ana sayfadaki bir mod\u00fcle t\u0131klay\u0131n).",
-           "\u00c7ok say\u0131da dosyan\u0131z m\u0131 var? Hepsini (ya da b\u00fct\u00fcn bir klas\u00f6r\u00fc) 'Data Library' sekmesinde bir kez y\u00fckleyin, sonra her sekmede bir veri seti se\u00e7in.",
-           "Bir Excel (.xlsx) ya da .csv dosyas\u0131 y\u00fckleyin ve veri s\u00fctununu se\u00e7in.",
-           "Parametreleri girin ya da uygulaman\u0131n en iyi de\u011ferleri aramas\u0131n\u0131 sa\u011flay\u0131n.",
-           "Toplu Planlama (Aggregate Planning): veriyi 'Data and Costs' sekmesinde bir kez girin; b\u00fct\u00fcn planlar bu veriyi kullan\u0131r."))
+  steps <- c("Choose a method from the menu on the left (or click a module on the Home page).",
+             "Have many files? Load them all (or a whole folder) once in 'Data Library', then pick a dataset in any tab.",
+             "Upload an Excel (.xlsx) or .csv file and pick the data column.",
+             "Enter the parameters or let the app search for the best values.",
+             "Aggregate Planning: enter the data once in 'Data and Costs'; every plan uses it.",
+             "Facility Layout and Facility Location: type in the tables or paste a block copied from Excel.",
+             "Inventory Planning: upload an item list in any tab (all inventory tabs use it) or type the values of one item.")
   fluidPage(div(class = "info-page",
-    div(class = "info-head",
-        h2(class = "info-title",
-           span(`data-lang` = "en", "How to use"),
-           span(`data-lang` = "tr", "Nas\u0131l kullan\u0131l\u0131r")),
-        div(class = "lang-switch", role = "group", `aria-label` = "Language",
-            tags$button(type = "button", class = "lang-btn", `data-set-lang` = "en", "English"),
-            tags$button(type = "button", class = "lang-btn", `data-set-lang` = "tr", "T\u00fcrk\u00e7e"))),
-    tags$ol(class = "steps", `data-lang` = "en", lang = "en", lapply(steps$en, tags$li)),
-    tags$ol(class = "steps", `data-lang` = "tr", lang = "tr", lapply(steps$tr, tags$li))))
+    div(class = "info-head", h2(class = "info-title", "How to use")),
+    tags$ol(class = "steps", lapply(steps, tags$li))))
 }
 
 members_ui <- function() {

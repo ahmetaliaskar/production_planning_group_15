@@ -17,7 +17,9 @@
 #     possible, then move right (demand met) or down (capacity used up).
 #   Cheapest cell first (least-cost method): repeatedly give as much as
 #     possible to the cheapest allowed cell. The result is checked with an
-#     exact transportation LP (lpSolve::lp.transport).
+#     exact transportation LP; if the LP finds a cheaper solution, that one is
+#     shown as the optimal plan.
+# Whole workers: a fractional W is rounded up; both plans are shown.
 # =====================================================================
 
 
@@ -164,7 +166,9 @@ transportation_plan_ui <- function(id) {
       h4(textOutput(ns("nw_title"))),
       tableOutput(ns("nw_table")),
       h4(textOutput(ns("lc_title"))),
-      tableOutput(ns("lc_table"))
+      tableOutput(ns("lc_table")),
+      h4(textOutput(ns("opt_title"))),
+      tableOutput(ns("opt_table"))
     ),
     example = "transport"
   )
@@ -208,35 +212,48 @@ transportation_plan_server <- function(id, ap) {
       else updateNumericInput(session, "W", value = ceiling(level_plan_workers(a) - 1e-9))
     })
 
-    solved <- reactive({
-      a <- ap_require(ap)
-      W <- ceiling(num(input$W) - 1e-9)
+    # Everything for one workforce W; NULL if the capacity is too small.
+    solve_for <- function(a, W) {
       tp <- transportation_setup(a, W, num(input$ot_pct), num(input$sub_cap))
-      validate(need(transportation_feasible(tp),
-                    "Not enough capacity: some period's demand cannot be met without backorders. Increase W, overtime or subcontracting."))
-      nw <- transportation_northwest(tp)
+      if (!transportation_feasible(tp)) return(NULL)
       lc <- transportation_least_cost(tp)
       opt <- transportation_optimal(tp)
-      best <- lc$X
-      note <- NULL
-      if (lc$unmet > 1e-6 && !is.null(opt)) {
-        best <- opt
-        note <- "The cheapest-cell-first rule left some demand unmet, so the exact LP optimum is shown instead."
-      } else if (!is.null(opt) && transportation_cost(tp, lc$X) > transportation_cost(tp, opt) + 1e-6) {
-        note <- paste0("Note: the exact optimum (", round(transportation_cost(tp, opt), 2),
-                       ") is cheaper than the cheapest-cell-first solution.")
-      } else {
-        note <- "The cheapest-cell-first solution is optimal (checked with an exact LP)."
-      }
-      list(a = a, W = W, tp = tp, nw = nw, best = best, note = note)
+      lc_cost <- transportation_cost(tp, lc$X)
+      lc_optimal <- lc$unmet <= 1e-6 && (is.null(opt) || lc_cost <= transportation_cost(tp, opt) + 1e-6)
+      note <- if (is.null(opt)) "The cheapest-cell-first solution could not be checked with the exact LP."
+        else if (lc_optimal) "The cheapest-cell-first solution is optimal (checked with an exact LP)."
+        else if (lc$unmet > 1e-6) "The cheapest-cell-first rule left some demand unmet, so the exact LP optimum is used as the plan."
+        else paste0("The cheapest-cell-first solution costs ", fmt_num(lc_cost), "; the exact LP found a cheaper one (",
+                    fmt_num(transportation_cost(tp, opt)), "), which is used as the plan.")
+      list(a = a, W = W, tp = tp, nw = transportation_northwest(tp), lc = lc$X,
+           best = if (lc_optimal || is.null(opt)) lc$X else opt, lc_optimal = lc_optimal || is.null(opt),
+           name = if (is.null(opt)) "Cheapest cell first" else if (lc_optimal) "Cheapest cell first (optimal)" else "Optimal solution",
+           note = note)
+    }
+
+    # The plan with whole workers (W rounded up); the tables below show this one.
+    solved <- reactive({
+      s <- solve_for(ap_require(ap), ceiling(num(input$W) - 1e-9))
+      validate(need(!is.null(s),
+                    "Not enough capacity: some period's demand cannot be met without backorders. Increase W, overtime or subcontracting."))
+      s
     })
 
     result <- reactive({
-      s <- solved()
-      list(title = paste0("Transportation method, W = ", s$W),
-           plans = list("North-west corner" = transportation_plan_table(s$a, s$tp, s$nw, s$W),
-                        "Cheapest cell first (optimal)" = transportation_plan_table(s$a, s$tp, s$best, s$W)),
-           note = s$note)
+      s <- solved(); W <- num(input$W)
+      plan <- function(s, X) transportation_plan_table(s$a, s$tp, X, s$W)
+      if (is_whole(W)) {
+        plans <- setNames(list(plan(s, s$nw), plan(s, s$best)), c("North-west corner", s$name))
+        note <- s$note
+      } else {
+        original <- solve_for(s$a, W)
+        plans <- c(if (!is.null(original)) list("Original (fractional workers)" = plan(original, original$best)),
+                   list("Whole workers (rounded up)" = plan(s, s$best)))
+        note <- paste0("W = ", fmt_num(W, 3), " is fractional, so it is rounded up to ", s$W, ". ",
+                       if (is.null(original)) "The fractional workforce does not have enough capacity. ",
+                       "Both plans use the optimal solution. ", s$note)
+      }
+      list(title = paste0("Transportation method, W = ", s$W), plans = plans, note = note)
     })
 
     output$cost_matrix <- renderTable({
@@ -255,9 +272,19 @@ transportation_plan_server <- function(id, ap) {
     output$lc_title <- renderText({
       s <- solved()
       paste0("Cheapest cell first solution (transportation cost ",
+             format(round(transportation_cost(s$tp, s$lc), 2), big.mark = ","), if (s$lc_optimal) ", optimal", ")")
+    })
+    output$lc_table <- renderTable({ s <- solved(); transportation_show(s$tp, s$lc, s$a) })
+    # only when the cheapest-cell-first solution is not optimal
+    output$opt_title <- renderText({
+      s <- solved()
+      if (s$lc_optimal) "" else paste0("Optimal solution (transportation cost ",
              format(round(transportation_cost(s$tp, s$best), 2), big.mark = ","), ")")
     })
-    output$lc_table <- renderTable({ s <- solved(); transportation_show(s$tp, s$best, s$a) })
+    output$opt_table <- renderTable({
+      s <- solved()
+      if (s$lc_optimal) NULL else transportation_show(s$tp, s$best, s$a)
+    })
 
     # Excel sheets with the transportation tableaux
     tableau_sheets <- function() {
@@ -279,13 +306,14 @@ transportation_plan_server <- function(id, ap) {
         out
       }
       totals <- data.frame(
-        Solution = c("North-west corner", "Cheapest cell first"),
-        "Transportation cost" = round(c(transportation_cost(s$tp, s$nw), transportation_cost(s$tp, s$best)), 2),
+        Solution = c("North-west corner", "Cheapest cell first", "Optimal"),
+        "Transportation cost" = round(c(transportation_cost(s$tp, s$nw), transportation_cost(s$tp, s$lc), transportation_cost(s$tp, s$best)), 2),
         check.names = FALSE)
-      list(`Cell costs` = cost,
-           `NW corner allocation` = alloc(s$nw),
-           `Cheapest cell allocation` = alloc(s$best),
-           `Transportation costs` = totals)
+      c(list(`Cell costs` = cost,
+             `NW corner allocation` = alloc(s$nw),
+             `Cheapest cell allocation` = alloc(s$lc)),
+        if (!s$lc_optimal) list(`Optimal allocation` = alloc(s$best)),
+        list(`Transportation costs` = totals))
     }
 
     render_ap_results(output, ap, result, extra_sheets = tableau_sheets)

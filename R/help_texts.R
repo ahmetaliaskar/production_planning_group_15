@@ -77,10 +77,43 @@ help_texts <- list(
   plan = "Which aggregate plan to split (its whole-worker version is used).",
   X = "Aggregate production of each period, separated by commas.",
 
-  # --- learning curve -------------------------------------------------
-  L = "Learning rate: each time the cumulative output doubles, the time per unit is multiplied by L.",
-  T1 = "Time needed for the first unit.",
-  units = "How many units to show."
+  # --- facility layout -------------------------------------------------
+  dept_names = "One name per department, separated by commas. Both charts follow this list.",
+  trip_cost = "Cost of moving one trip (load) over one unit of distance. Use 1 to get the total distance travelled.",
+  top = "The cells with the highest cost are marked in the cost matrix.",
+  machine_names = "One name per machine, separated by commas.",
+  location_names = "One name per location, separated by commas. There can be more locations than machines, not fewer.",
+
+  # --- facility location -----------------------------------------------
+  site_names = "One name per candidate site, separated by commas.",
+  volume = "The volume for which the total cost of the sites is compared.",
+  metric = "Rectilinear: along streets or aisles, |x - a| + |y - b|. Euclidean: straight line.",
+  tol = "The iterations stop when the new point is closer than this to the previous one.",
+  max_iter = "The iterations also stop after this many steps.",
+
+  # --- inventory planning ----------------------------------------------
+  items_file = "One row per item: item code, annual demand, unit cost. Optional: ordering cost, interest rate (%), holding cost, lead time, annual production rate. All Inventory Planning tabs use the same list.",
+  item = "Choose an item of the list; its values are written into the boxes below and can be changed there.",
+  limit_a = "Items are class A until the cumulative share of the annual $ volume reaches this limit; the item that reaches it is still class A.",
+  limit_b = "Items after class A are class B until the cumulative share passes this limit; the rest are class C.",
+  demand = "Demand in units for the time unit on the right. The app converts it to units per year.",
+  prod_rate = "Units the plant can make in the time unit on the right. It must be larger than the demand.",
+  order_cost = "Fixed cost of one order (or one production run), whatever its size.",
+  hold_mode = "Holding cost per unit per year: typed directly, or interest rate x unit cost.",
+  hold_i = "Yearly cost of holding stock as a percentage of the unit cost.",
+  hold_h = "Cost of keeping one unit in stock for one year.",
+  unit_cost = "Purchase or production cost of one unit.",
+  lead = "Time between placing an order and receiving it.",
+  work_days = "Used to convert days: 1 year = this many working days = 52 weeks = 12 months.",
+  nv_cost = "Cost of buying one unit.",
+  price = "Income from one sold unit.",
+  salvage = "Income from one unit that is left at the end of the period.",
+  penalty = "Extra cost (loss of goodwill) for each customer who finds no stock. 0 = none.",
+  dist = "Normal: mean and standard deviation. Discrete table: demand values with their probabilities.",
+  mu = "Average demand in the period.",
+  sigma = "Standard deviation of the demand in the period.",
+  demand_file = "First column: demand; second column: probability, percentage or frequency.",
+  start = "Units already in stock before the order. The order is Q* - u."
 )
 
 # Adds the (?) signs in the browser (Bootstrap tooltips).

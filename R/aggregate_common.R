@@ -9,8 +9,10 @@
 #   W_t   workers, H_t hired, F_t fired
 #   I_0   starting inventory, I_T required ending inventory
 #   Net demand:  D'_1 = D_1 - I_0,  D'_T = D_T + I_T,  D'_t = D_t otherwise
-#   Inventory:   I_t = cumulative production - cumulative net demand
-#                (inventory above the required ending inventory)
+#   Inventory:   I_t = cumulative production - cumulative net demand,
+#                and in the last period + I_T: the required ending inventory
+#                is part of the net demand, but it is really in stock, so it
+#                is shown and its holding cost is paid
 #
 # Costs of a plan:
 #   Hiring         c_H x sum(H_t)
@@ -203,7 +205,10 @@ aggregate_data_server <- function(id) {
 
     K <- reactive({
       if (input$k_mode == "direct") num(input$K)
-      else num(input$past_units) / (max(num(input$past_workers), 1e-9) * max(num(input$past_days), 1e-9))
+      else {
+        past <- c(num(input$past_units), num(input$past_workers), num(input$past_days))
+        if (all(past > 0)) past[1] / (past[2] * past[3]) else NA_real_      # NA: K cannot be computed
+      }
     })
 
     ap <- reactive({
@@ -216,7 +221,8 @@ aggregate_data_server <- function(id) {
       Tn <- length(D)
       validate(need(Tn >= 2, "At least 2 periods are needed."),
                need(all(n > 0), "Working days must be positive."),
-               need(K() > 0, "K must be positive."))
+               need(!is.na(K()), "K cannot be computed: the units produced, the number of workers and the working days of the past data must be larger than 0."),
+               need(is.na(K()) || K() > 0, "K must be positive."))
       nm <- trimws(strsplit(input$names, ",")[[1]])
       if (length(nm) != Tn) {
         nm <- if (input$name_col %in% names(df)) as.character(df[[input$name_col]])[keep]
@@ -326,14 +332,14 @@ ap_build_plan <- function(ap, W, O = 0, U = 0, S = 0) {
              "Units per worker" = per_worker,
              Workers = W,
              Hired = pmax(dW, 0),
-             Fired = pmax(-dW, 0),
+             Fired = pmax(-dW, 0) + 0,                 # + 0: shows 0 instead of -0
              "Regular production" = regular,
              Overtime = O,
              "Idle (units)" = U,
              Subcontract = S,
              "Cum. production" = cumsum(produced),
              "Cum. net demand" = cumsum(ap$Dnet),
-             Inventory = (function(x) { x[abs(x) < 1e-6] <- 0; x })(cumsum(produced - ap$Dnet)),
+             Inventory = (function(x) { x[abs(x) < 1e-6] <- 0; x })(cumsum(produced - ap$Dnet) + c(rep(0, Tn - 1), ap$IT)),
              check.names = FALSE)
 }
 
@@ -349,6 +355,9 @@ ap_costs <- function(plan, ap) {
              "Subcontracting" = k$sub  * sum(plan$Subcontract))
   c(items, "Total" = sum(items))
 }
+
+# TRUE if some period's cumulative production is below its cumulative net demand.
+ap_shortage <- function(plan) any(plan[["Cum. production"]] < plan[["Cum. net demand"]] - 1e-6)
 
 is_whole <- function(x) all(abs(x - round(x)) < 1e-6)
 
@@ -388,6 +397,27 @@ ap_display_plan <- function(plan) {
   plan
 }
 
+# Cumulative production of the plans against cumulative net demand.
+plot_cumulative <- function(plans, a) {
+  Tn <- length(a$Dnet)
+  cols <- app_colors$series[1:2]
+  ys <- c(0, cumsum(a$Dnet), unlist(lapply(plans, function(p) p[["Cum. production"]])))
+  yr <- range(ys); yr[2] <- yr[2] + 0.05 * diff(yr)
+  plot_setup(mar = c(4, 5.2, 2.6, 1))
+  plot_frame(c(0, Tn), yr, xlab = "", ylab = "Cumulative units", xaxt = "n")
+  axis(1, at = 0:Tn, labels = c("Start", a$periods), lwd = 0, lwd.ticks = 1)
+  lines(0:Tn, c(0, cumsum(a$Dnet)), col = app_colors$ink_2, lwd = 2.5)
+  points(0:Tn, c(0, cumsum(a$Dnet)), pch = 16, col = app_colors$ink_2, cex = 0.9)
+  for (i in seq_along(plans)) {
+    y <- c(0, plans[[i]][["Cum. production"]])
+    lines(0:Tn, y, col = cols[i], lwd = 2, lty = if (i == 1) 1 else 2)
+    points(0:Tn, y, pch = 21, bg = cols[i], col = app_colors$plot_bg, cex = 1.2, lwd = 1.2)
+  }
+  plot_legend(c("Cumulative net demand", paste("Cumulative production -", names(plans))),
+              c(app_colors$ink_2, cols[seq_along(plans)]),
+              lty = c(1, 1, 2)[seq_len(length(plans) + 1)], horiz = FALSE)
+}
+
 # `extra_sheets`: optional function returning a named list of extra Excel sheets.
 render_ap_results <- function(output, ap, result, extra_sheets = NULL) {
   output$headline <- renderText(result()$title)
@@ -413,31 +443,17 @@ render_ap_results <- function(output, ap, result, extra_sheets = NULL) {
 
   output$note <- renderText({
     r <- result()
-    short <- vapply(r$plans, function(p) any(p$Inventory < -1e-6), logical(1))
+    short <- vapply(r$plans, ap_shortage, logical(1))
+    IT <- ap()$IT
     paste(c(r$note,
+            if (IT > 0) paste0("The inventory of the last period includes the required ending inventory of ", fmt_num(IT), " units."),
             if (any(short)) "Warning: inventory becomes negative (shortage) in some periods."),
           collapse = " ")
   })
 
   output$cum_plot <- renderPlot({
     r <- result(); a <- ap()
-    Tn <- length(a$Dnet)
-    cols <- app_colors$series[1:2]
-    ys <- c(0, cumsum(a$Dnet), unlist(lapply(r$plans, function(p) p[["Cum. production"]])))
-    yr <- range(ys); yr[2] <- yr[2] + 0.05 * diff(yr)
-    plot_setup(mar = c(4, 5.2, 2.6, 1))
-    plot_frame(c(0, Tn), yr, xlab = "", ylab = "Cumulative units", xaxt = "n")
-    axis(1, at = 0:Tn, labels = c("Start", a$periods), lwd = 0, lwd.ticks = 1)
-    lines(0:Tn, c(0, cumsum(a$Dnet)), col = app_colors$ink_2, lwd = 2.5)
-    points(0:Tn, c(0, cumsum(a$Dnet)), pch = 16, col = app_colors$ink_2, cex = 0.9)
-    for (i in seq_along(r$plans)) {
-      y <- c(0, r$plans[[i]][["Cum. production"]])
-      lines(0:Tn, y, col = cols[i], lwd = 2, lty = if (i == 1) 1 else 2)
-      points(0:Tn, y, pch = 21, bg = cols[i], col = app_colors$plot_bg, cex = 1.2, lwd = 1.2)
-    }
-    plot_legend(c("Cumulative net demand", paste("Cumulative production -", names(r$plans))),
-                c(app_colors$ink_2, cols[seq_along(r$plans)]),
-                lty = c(1, 1, 2)[seq_len(length(r$plans) + 1)], horiz = FALSE)
+    plot_cumulative(r$plans, a)
   }, bg = app_colors$plot_bg, res = 96)
 
   output$cost_table <- renderTable({

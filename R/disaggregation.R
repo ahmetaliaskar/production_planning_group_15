@@ -43,7 +43,7 @@ parse_families <- function(text) {
   out$Upper[is.na(out$Upper)] <- Inf
   validate(need(all(!is.na(out$Setup) & !is.na(out$Demand)),
                 "Setup cost and demand must be numbers."),
-           need(all(out$Setup >= 0 & out$Demand >= 0), "Values cannot be negative."),
+           need(all(out$Setup > 0 & out$Demand > 0), "The setup cost and the demand of every family must be larger than 0."),
            need(all(out$Lower <= out$Upper), "A lower bound is larger than its upper bound."))
   out
 }
@@ -82,7 +82,8 @@ disaggregation_ui <- function(id) {
       plotOutput(ns("split_plot"), height = "320px"),
       div(class = "table-head", h4("Production of each family by period"),
           downloadButton(ns("download"), "Download Excel", class = "btn-sm btn-outline-secondary")),
-      tableOutput(ns("split_table"))
+      tableOutput(ns("split_table")),
+      uiOutput(ns("source_block"))
     )
   )
 }
@@ -97,13 +98,18 @@ disaggregation_server <- function(id, ap, plans = list()) {
     families <- reactive(parse_families(input$families))
     updateSelectInput(session, "plan", choices = names(plans))
 
+    # the aggregate plan that is split: whole-worker version if there is one
+    source_plan <- reactive({
+      req(input$source == "plan", input$plan %in% names(plans))
+      a <- ap_require(ap)
+      r <- plans[[input$plan]]()
+      list(a = a, name = input$plan, plans = r$plans[length(r$plans)])
+    })
+
     X <- reactive({
       if (input$source == "plan") {
-        req(input$plan %in% names(plans))
-        a <- ap_require(ap)
-        r <- plans[[input$plan]]()
-        p <- r$plans[[length(r$plans)]]      # whole-worker version if there is one
-        setNames(pmax(ap_plan_production(p), 0), a$periods)
+        s <- source_plan()
+        setNames(pmax(ap_plan_production(s$plans[[1]]), 0), s$a$periods)
       } else {
         x <- as_number(trimws(strsplit(input$X, ",")[[1]]))
         validate(need(length(x) >= 1 && all(!is.na(x) & x >= 0),
@@ -142,10 +148,31 @@ disaggregation_server <- function(id, ap, plans = list()) {
       filename = function() "disaggregation_square_root_rule.xlsx",
       content = function(file) {
         Y <- split(); x <- X()
-        writexl::write_xlsx(list(
+        writexl::write_xlsx(c(list(
           Split = data.frame(Period = names(x), "Aggregate X" = x, round(Y, 3), check.names = FALSE),
-          Families = families()), file)
+          Families = families()),
+          if (input$source == "plan") list(`Aggregate plan` = ap_display_plan(source_plan()$plans[[1]]), Costs = source_costs())), file)
       })
+
+    # the aggregate plan itself: table, cumulative plot and costs
+    source_costs <- function() {
+      s <- source_plan(); k <- ap_costs(s$plans[[1]], s$a)
+      data.frame(Item = names(k), Cost = round(unname(k), 2))
+    }
+    output$source_block <- renderUI({
+      if (input$source != "plan") return(NULL)
+      ns <- session$ns; s <- source_plan()
+      tagList(h4(paste0("Aggregate plan that is split: ", s$name, " - ", names(s$plans))),
+              tableOutput(ns("source_table")),
+              plotOutput(ns("source_plot"), height = "320px"),
+              h4("Cost of each item"),
+              tableOutput(ns("source_costs")))
+    })
+    output$source_table <- renderTable(ap_display_plan(source_plan()$plans[[1]]))
+    output$source_costs <- renderTable(source_costs())
+    output$source_plot <- renderPlot({
+      s <- source_plan(); plot_cumulative(s$plans, s$a)
+    }, bg = app_colors$plot_bg, res = 96)
 
     output$split_plot <- renderPlot({
       Y <- split()

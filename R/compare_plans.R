@@ -3,7 +3,7 @@
 #
 # Shows the cost of every plan side by side. For each plan the version that
 # can really be used is taken: the whole-worker plan when the workers were
-# fractional, and the cheapest-cell-first solution of the transportation
+# fractional, and the optimal solution of the transportation
 # method. Each plan uses the settings of its own tab (e.g. the LP options,
 # the transportation workforce, the mixed plan's change periods).
 # =====================================================================

@@ -16,6 +16,8 @@
 #   S_t <= subcontracting limit                          (if a limit is given)
 #   O_t = 0 / U_t = 0 / S_t = 0  when that option is switched off
 #   all variables >= 0, I_0 = 0 (I_0 is already inside D'_1)
+# The required ending inventory I_T is inside D'_T; its holding cost c_I I_T is
+# the same for every plan and is added to the objective value.
 # Solved with the lpSolve package.
 # Whole workers: W_t is rounded up, then the LP is solved again with the
 # workforce fixed at those values (the other variables are re-optimized).
@@ -83,7 +85,7 @@ lp_plan_solve <- function(ap, allow_ot, ot_limit, allow_idle, allow_sub, sub_lim
   x <- sol$solution
   get <- function(v) x[col(v, 1:Tn)]
   list(W = get("W"), O = get("O"), U = get("U"), S = get("S"),
-       objective = sol$objval)
+       objective = sol$objval + k$hold * ap$IT)
 }
 
 
