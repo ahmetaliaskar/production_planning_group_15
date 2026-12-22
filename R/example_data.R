@@ -132,7 +132,7 @@ example_aggregate_scenarios <- function() {
       data = example_aggregate_data(),
       costs = costs(hire = 500, fire = 1000, hold = 80),
       W0 = 300, I0 = 500, IT = 600, K = 0.14653, k_past = c(units = 245, workers = 76, days = 22),
-      lp = no_lp_extras, transport = list(W = NULL, ot_pct = 20, sub_cap = 0)),
+      lp = no_lp_extras, transport = list(W = NULL, ot_pct = 0, sub_cap = 0)),
     chase = list(
       label = "Chase plan example: fresh food, storage is expensive",
       why = paste("A fresh product cannot wait in stock (holding 25 per unit per month), while",

@@ -36,6 +36,47 @@ box_jenkins_fit <- function(d, p, dd, q, include_mean = TRUE) {
 # One-step forecasts in the data period: F_t = D_t - residual_t
 box_jenkins_fitted <- function(d, fit) as.numeric(d - stats::residuals(fit))
 
+# Parameter estimates in the textbook form (the formulas on the screen):
+#   theta_i = -(R's ma_i), because R writes the MA part with "+" signs
+#   mu      = mean x (1 - phi_1 - ... - phi_p), because R's "intercept" is
+#             the mean of the series, not the constant of the equation
+box_jenkins_coef_table <- function(fit) {
+  est <- stats::coef(fit)
+  if (length(est) == 0) return(data.frame(Note = "The model has no coefficients."))
+  V  <- fit$var.coef
+  se <- sqrt(diag(V))
+  nm <- names(est)
+  is_ar <- grepl("^ar[0-9]+$", nm)
+  is_ma <- grepl("^ma[0-9]+$", nm)
+  is_mean <- nm == "intercept"
+  
+  label <- nm
+  label[is_ar] <- sub("^ar", "phi_", nm[is_ar])
+  label[is_ma] <- sub("^ma", "theta_", nm[is_ma])
+  value <- est
+  value[is_ma] <- -est[is_ma]
+  
+  if (any(is_mean)) {
+    m <- est[is_mean]
+    label[is_mean] <- "mu (constant)"
+    value[is_mean] <- m * (1 - sum(est[is_ar]))
+    # standard error of mu (delta method)
+    g <- numeric(length(est))
+    g[is_ar] <- -m
+    g[is_mean] <- 1 - sum(est[is_ar])
+    se_mu <- sqrt(drop(t(g) %*% V %*% g))
+    if (any(is_ar)) {                     # also show the mean of the series
+      label <- c(label, "Mean of the series")
+      value <- c(value, m)
+      se    <- c(se, se[is_mean])
+    }
+    se[which(is_mean)] <- se_mu
+  }
+  data.frame(Coefficient = label, Estimate = unname(value),
+             "Std. error" = unname(se), "t value" = unname(value / se),
+             check.names = FALSE)
+}
+
 # Which (p, d, q) combinations to try for each model type.
 box_jenkins_grid <- function(type, pmax, dmax, qmax) {
   switch(type,
@@ -203,12 +244,7 @@ box_jenkins_server <- function(id, type = "ARIMA") {
     }, bg = app_colors$plot_bg, res = 96)
 
     output$coef_table <- renderTable({
-      fit <- model()$fit
-      est <- stats::coef(fit)
-      if (length(est) == 0) return(data.frame(Note = "The model has no coefficients."))
-      se <- sqrt(diag(fit$var.coef))
-      data.frame(Coefficient = names(est), Estimate = est,
-                 "Std. error" = se, "t value" = est / se, check.names = FALSE)
+      box_jenkins_coef_table(model()$fit)
     }, digits = 4)
 
     output$model_table <- renderTable({

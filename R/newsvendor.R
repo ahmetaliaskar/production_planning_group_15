@@ -147,7 +147,12 @@ newsvendor_server <- function(id) {
         paste0("Order nothing: the starting inventory of ", fmt_num(r$u), " units is enough (Q* = ", fmt_num(r$Q), ")"),
       if (r$order > 0 && r$u > 0) paste0(" (Q* = ", fmt_num(r$Q), " minus the ", fmt_num(r$u), " units in stock)"),
       "; the expected cost of this policy is ", fmt_num(r$cost_o + r$cost_u), "."))
-    output$note <- renderUI(note_box(quiet(result)$note))
+    output$note <- renderUI({
+      r <- quiet(result)
+      if (r$normal && r$Q > r$exact + 1e-6)
+        note_box(paste0("Exact Q* = ", fmt_num(r$exact), "; it is rounded up to ", fmt_num(r$Q), " whole units."))
+      else note_box(r$note)
+    })   
     output$kpis <- renderUI({
       r <- quiet(result)
       div(class = "kpi-row",

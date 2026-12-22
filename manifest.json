@@ -1299,13 +1299,13 @@
       "checksum": "ffac9efd56162b4ddd1d297662840ac8"
     },
     "R/app_theme.R": {
-      "checksum": "e5f41c1de67087d8fe23d08151818f9f"
+      "checksum": "89d35bdbe306578d59696991c75dd58d"
     },
     "R/assignment_model.R": {
       "checksum": "380d8aa2a91d211b86a31c20f239d7c4"
     },
     "R/box_jenkins.R": {
-      "checksum": "d7357f8389b781fd4f81f2e9eeff4ea5"
+      "checksum": "fc27684961a7a55f9354fd9463f5870c"
     },
     "R/chase_plan.R": {
       "checksum": "fc07859c7e93b52ddd944401c9cd81ad"
@@ -1329,7 +1329,7 @@
       "checksum": "501f4ab5d32b4fefe3e4f4f88deefbf0"
     },
     "R/example_data.R": {
-      "checksum": "1896b5a9cdc25829eef1b27012264927"
+      "checksum": "b5b96aaf8e18bce418a0daea3537db58"
     },
     "R/exponential_smoothing.R": {
       "checksum": "ffc828349e334c59d37cd8d07b758110"
@@ -1371,13 +1371,13 @@
       "checksum": "1efe976369a42ddd7bba637ea5fbc029"
     },
     "R/newsvendor.R": {
-      "checksum": "b74e6d97a5e4cda4cb95547ed4eaf0d4"
+      "checksum": "d2899b5a84ccb66af6d19e1c7a60b5b7"
     },
     "R/pairwise_exchange.R": {
       "checksum": "417fb5b5249ab7ef4a9486f99b6e4054"
     },
     "R/quantity_discount.R": {
-      "checksum": "af38a7a444b96f8bf58df10e1ba495ee"
+      "checksum": "a9db681d1bdee009252bb559ea09d8fa"
     },
     "R/seasonal_decomposition.R": {
       "checksum": "0e1fee3f29e573c1501619d9c7da7dce"
@@ -1389,7 +1389,7 @@
       "checksum": "bd41b2c3ebe48d961a21fc74e9b9f5a3"
     },
     "R/transportation_plan.R": {
-      "checksum": "960e054cff4f9a42158d12016cb18cc8"
+      "checksum": "ad203e29ff071ad769a8bd31af5607b7"
     },
     "R/weighted_moving_average.R": {
       "checksum": "52142680f69d096df882e322673a4771"

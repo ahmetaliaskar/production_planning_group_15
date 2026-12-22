@@ -36,7 +36,7 @@ transportation_setup <- function(ap, W, ot_pct, sub_cap) {
   add <- function(label, type, t, cap, cost, unused) {
     src[nrow(src) + 1, ] <<- list(label, type, t, cap, cost, unused)
   }
-  if (ap$I0 > 0) add("Starting inventory", "INV", 1L, ap$I0, 0, 0)
+  if (ap$I0 > 0) add("Starting inventory", "INV", 1L, ap$I0, 0, k$hold * Tn)   # unused stock is held in every period
   for (t in 1:Tn) {
     rt <- ap$K * ap$days[t] * W
     add(paste("RT", ap$periods[t]), "RT", t, rt, k$reg, k$idle)
@@ -157,7 +157,7 @@ transportation_plan_ui <- function(id) {
              "with no shortage on regular time). A smaller W can work with overtime",
              "or subcontracting."),
     numericInput(ns("ot_pct"), "Overtime capacity (% of regular-time capacity, 0 = none)",
-                 value = 20, min = 0),
+                 value = 0, min = 0),
     numericInput(ns("sub_cap"), "Subcontracting capacity per period (units, 0 = none)",
                  value = 0, min = 0),
     extra_main = tagList(
@@ -252,6 +252,13 @@ transportation_plan_server <- function(id, ap) {
         note <- paste0("W = ", fmt_num(W, 3), " is fractional, so it is rounded up to ", s$W, ". ",
                        if (is.null(original)) "The fractional workforce does not have enough capacity. ",
                        "Both plans use the optimal solution. ", s$note)
+      }
+      # warn when overtime or subcontracting is allowed but its cost is still 0
+      free <- c(if (num(input$ot_pct) > 0 && s$a$costs$ot <= 0) "overtime",
+                if (num(input$sub_cap) > 0 && s$a$costs$sub <= 0) "subcontracting")
+      if (length(free) > 0) {
+        note <- paste0("Warning: the cost of ", paste(free, collapse = " and "),
+                       " is 0 in 'Data and Costs', so the plan uses it for free. ", note)
       }
       list(title = paste0("Transportation method, W = ", s$W), plans = plans, note = note)
     })

@@ -8,9 +8,8 @@
 #   1. Compute the EOQ of every price.
 #   2. The EOQ is realizable if it lies inside its own price range.
 #   3. Candidate quantity: the EOQ if realizable; the start of the range if
-#      the EOQ is below it. If the EOQ is above the range, the cheapest
-#      quantity at this price is the largest one of the range; it is shown
-#      for comparison, but ordering more at the next price is cheaper.
+#      the EOQ is below it. If the EOQ is above the range, the range is
+#      skipped (no candidate): ordering more at the next price is cheaper.
 #   4. The candidate with the lowest annual cost is the best quantity.
 #   Candidates are whole units (rounded up). If rounding up reaches the next
 #   price break, the order gets the price of that range.
@@ -28,7 +27,7 @@ discount_solve <- function(from, price, K, lambda, h) {
   realizable <- eoq >= from & eoq < to
   Q <- ifelse(realizable, ceil_units(eoq), ifelse(eoq < from, ceil_units(from), ceiling(to) - 1))
   Q <- pmax(Q, 1)
-  Q[eoq >= to & (Q < from | Q >= to)] <- NA     # no whole unit inside the range
+  Q[eoq >= to] <- NA                            # EOQ above the range: skip it, the next price is cheaper
   paid <- ifelse(is.na(Q), seq_along(from), pmax(findInterval(Q, from), 1))   # range whose price is paid for Q
   t <- data.frame(from = from, to = to, price = price, h = h, eoq = eoq, realizable = realizable, Q = Q, paid_price = price[paid],
                   purchase = lambda * price[paid], ordering = K * lambda / Q, holding = h[paid] * Q / 2)
@@ -70,7 +69,7 @@ quantity_discount_ui <- function(id) {
       plotOutput(ns("plot"), height = "380px"),
       table_head("Comparison of the prices", excel_button(ns("download"))),
       uiOutput(ns("price_table")),
-      p(class = "result-note", "EOQ above its range: the candidate is the largest quantity of the range. It is shown for comparison; ordering more at the next lower price is cheaper.")
+      p(class = "result-note", "EOQ above its range: the range is skipped (no candidate), because ordering more at the next lower price is cheaper.")
     )
   )
 }
@@ -123,7 +122,7 @@ quantity_discount_server <- function(id) {
     price_table <- function(r) {
       t <- r$table; n <- nrow(t)
       rounded <- !is.na(t$Q) & t$paid_price < t$price
-      decision <- ifelse(rounded, paste("rounded up, price paid:", fmt_num(t$paid_price, 4)), ifelse(t$eoq >= t$to, "not needed: the next price is cheaper", ""))
+      decision <- ifelse(rounded, paste("rounded up, price paid:", fmt_num(t$paid_price, 4)), ifelse(t$eoq >= t$to, "skipped: the next price is cheaper", ""))
       decision[r$best] <- if (rounded[r$best]) paste0("best (", decision[r$best], ")") else "best"
       data.frame("Quantity range" = ifelse(is.finite(t$to), paste0(fmt_num(t$from), " to under ", fmt_num(t$to)), paste(fmt_num(t$from), "and above")),
                  "Unit price" = t$price, "h" = round(t$h, 4), EOQ = round(t$eoq, 2),

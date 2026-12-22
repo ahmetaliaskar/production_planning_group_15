@@ -428,7 +428,7 @@ home_ui <- function() {
         h1("Production Planning"),
         p("Group 15 \u2014 tools for forecasting, aggregate planning, facility layout and location, and inventory planning, following Nahmias' Production and Operations Analysis."),
         div(class = "hero-chips",
-            span(class = "hero-chip", icon("chart-line"), " 12 forecasting methods"),
+            span(class = "hero-chip", icon("chart-line"), " 11 forecasting methods"),
             span(class = "hero-chip", icon("industry"), " 6 planning methods"),
             span(class = "hero-chip", icon("location-dot"), " 6 layout and location tools"),
             span(class = "hero-chip", icon("boxes-stacked"), " 5 inventory tools"),
