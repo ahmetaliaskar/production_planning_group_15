@@ -222,7 +222,12 @@ aggregate_data_server <- function(id) {
       validate(need(Tn >= 2, "At least 2 periods are needed."),
                need(all(n > 0), "Working days must be positive."),
                need(!is.na(K()), "K cannot be computed: the units produced, the number of workers and the working days of the past data must be larger than 0."),
-               need(is.na(K()) || K() > 0, "K must be positive."))
+               need(is.na(K()) || K() > 0, "K must be positive."),
+               need(all(D >= 0), "The demand cannot be negative."),
+               need(all(vapply(c("c_hire", "c_fire", "c_hold", "c_reg", "c_ot", "c_idle", "c_sub"),
+                               function(i) num(input[[i]]) >= 0, logical(1))), "The costs cannot be negative."),
+               need(num(input$W0) >= 0 && num(input$I0) >= 0 && num(input$IT) >= 0,
+                    "The starting workforce and the starting and ending inventories cannot be negative."))
       nm <- trimws(strsplit(input$names, ",")[[1]])
       if (length(nm) != Tn) {
         nm <- if (input$name_col %in% names(df)) as.character(df[[input$name_col]])[keep]

@@ -176,13 +176,17 @@ box_jenkins_server <- function(id, type = "ARIMA") {
     include_mean <- reactive(if (type == "ARIMA") FALSE else isTRUE(input$mean))
     get_order <- function(name, default) {
       v <- input[[name]]
-      if (is.null(v) || is.na(v)) default else as.integer(v)
+      if (is.null(v) || is.na(v)) return(default)
+      top <- if (name %in% c("d", "dmax")) 2 else 6
+      validate(need(v >= 0 && v <= top, paste0("The order ", substr(name, 1, 1), " must be between 0 and ", top, ".")))
+      as.integer(v)
     }
 
     # Chooses the orders, fits the model on data d and forecasts h periods
     # (also used for the hold-out test).
     compute <- function(d, h) {
       n <- length(d)
+      validate(need(stats::sd(d) > 0, "All demand values are equal: a Box-Jenkins model cannot be estimated."))
       search <- NULL
       if (input$mode == "manual") {
         p  <- get_order("p", 0); dd <- get_order("d", 0); q <- get_order("q", 0)

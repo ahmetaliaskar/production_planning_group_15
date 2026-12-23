@@ -51,7 +51,12 @@ read_data_file <- function(path, file_name) {
       df[] <- lapply(df, function(col) {
         v <- trimws(col)
         is_num <- grepl("^-?[0-9.]*(,[0-9]+)?$", v) & grepl("[0-9]", v)
-        if (all(is_num | v == "" | is.na(v))) {
+        # decimal points (12.5) instead of thousands separators (1.000)
+        plain <- grepl("^-?[0-9]*([.][0-9]+)?$", v)
+        point <- any(grepl("[.]", v) & !grepl("[.][0-9]{3}$", v))
+        if (point && all(plain | is.na(v))) {
+          suppressWarnings(as.numeric(v))
+        } else if (all(is_num | v == "" | is.na(v))) {
           suppressWarnings(as.numeric(sub(",", ".", gsub(".", "", v, fixed = TRUE))))
         } else col
       })
@@ -62,11 +67,14 @@ read_data_file <- function(path, file_name) {
   stop("Please upload an .xlsx, .xls or .csv file.")
 }
 
-# Turns a column into numbers. Text such as "12,5" or "1.234,5" is accepted.
+# Turns a column into numbers. Text such as "12,5", "1.234,5" or "1,234.5" is accepted.
 as_number <- function(x) {
   if (is.numeric(x)) return(as.numeric(x))
   x <- trimws(as.character(x))
   both <- grepl(",", x) & grepl(".", x, fixed = TRUE)
+  dot_last <- both & grepl(",[^,]*[.][^.,]*$", x)     # the last sign is the decimal sign
+  x[dot_last] <- gsub(",", "", x[dot_last], fixed = TRUE)   # 1,234.5 -> 1234.5
+  both <- both & !dot_last
   x[both] <- gsub(".", "", x[both], fixed = TRUE)    # 1.234,5 -> 1234,5
   x <- sub(",", ".", x)                               # 12,5    -> 12.5
   suppressWarnings(as.numeric(x))
@@ -412,7 +420,9 @@ horizon_ui <- function(ns, value = 4) {
 # Reads the horizon safely.
 horizon <- function(input) {
   h <- input$h
-  if (is.null(h) || is.na(h) || h < 1) 1 else as.integer(h)
+  if (is.null(h) || is.na(h) || h < 1) return(1)
+  validate(need(h <= 500, "The number of future periods cannot be more than 500."))
+  as.integer(h)
 }
 
 # Hold-out test: the last k periods are hidden, the method is fitted again on the

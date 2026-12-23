@@ -137,8 +137,9 @@ compare_methods_server <- function(id) {
       d <- demand()
       req(input$N)
       validate(need(length(d) >= 6, "At least 6 observations are needed for a comparison."))
+      h <- horizon(input)
       withProgress(message = "Running all methods...",
-                   compare_methods_run(d, as.integer(input$N), input$criterion, horizon(input)))
+                   compare_methods_run(d, as.integer(input$N), input$criterion, h))
     })
 
     # Hold-out: all methods fitted again on the first n - k periods

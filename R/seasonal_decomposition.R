@@ -41,6 +41,8 @@ seasonal_decomposition_run <- function(d, N) {
   ratio <- d / cma
   raw <- tapply(ratio, pos, mean, na.rm = TRUE)
   factors <- as.numeric(raw) * N / sum(raw)
+  validate(need(!any(is.nan(factors)) && !any(factors == 0, na.rm = TRUE),
+                "A seasonal factor is 0 because the demand of that season is 0: this method cannot be used for this data."))
   deseason <- d / factors[pos]
   fit <- stats::lm(deseason ~ t)
   a <- unname(stats::coef(fit)[1]); b <- unname(stats::coef(fit)[2])
