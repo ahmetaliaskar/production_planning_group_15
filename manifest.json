@@ -1293,7 +1293,7 @@
       "checksum": "220559e9c4a327371a7841e5bc6ad64d"
     },
     "R/aggregate_common.R": {
-      "checksum": "633c8b67d0f4a5c572b0ad88f11f4afe"
+      "checksum": "181ec1b76586d60928aa1b5412cd854f"
     },
     "R/app_style.R": {
       "checksum": "ffac9efd56162b4ddd1d297662840ac8"
@@ -1305,13 +1305,13 @@
       "checksum": "380d8aa2a91d211b86a31c20f239d7c4"
     },
     "R/box_jenkins.R": {
-      "checksum": "fc27684961a7a55f9354fd9463f5870c"
+      "checksum": "2fdee539ee149538e741e0f7dab455df"
     },
     "R/chase_plan.R": {
       "checksum": "fc07859c7e93b52ddd944401c9cd81ad"
     },
     "R/compare_methods.R": {
-      "checksum": "87c858ed7572b1b3a32c67adc98fa220"
+      "checksum": "9ddbbea4706fc624ef93f8b11cb10f74"
     },
     "R/compare_plans.R": {
       "checksum": "7be3e98055932e7379270c0ed03efd1d"
@@ -1338,7 +1338,7 @@
       "checksum": "c915d4095c61fb176bd4c2c90627c147"
     },
     "R/forecast_common.R": {
-      "checksum": "e6a72be048cbdd54446172cfd48547b4"
+      "checksum": "271eec640816d87612c7a59e29d86d16"
     },
     "R/from_to_chart.R": {
       "checksum": "cd14618a27efd6d4858847895a640e24"
@@ -1380,7 +1380,7 @@
       "checksum": "a9db681d1bdee009252bb559ea09d8fa"
     },
     "R/seasonal_decomposition.R": {
-      "checksum": "0e1fee3f29e573c1501619d9c7da7dce"
+      "checksum": "904134188fe510713c1c67f92bd36239"
     },
     "R/seasonal_factors.R": {
       "checksum": "247ea6f6eb21788263dd1f2528a95c72"
