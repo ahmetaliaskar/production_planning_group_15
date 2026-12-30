@@ -105,26 +105,24 @@ assignment_example <- function() {
 # ---------------------------------------------------------------------
 assignment_model_ui <- function(id) {
   ns <- NS(id); ex <- assignment_example()
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(c("\\(\\min \\sum_i \\sum_j c_{ij}\\, x_{ij}\\)", "Each machine gets one location; each location gets at most one machine.")),
+  tool_page(cols = c(1, 1.9),
+    formula = c("\\(\\min \\sum_i \\sum_j c_{ij}\\, x_{ij}\\)", "Each machine gets one location; each location gets at most one machine."),
+    settings = list(
+      set_card("Machines and locations", class = "set-stack",
       div(class = "data-actions", example_button(ns), clear_button(ns)),
       textInput(ns("machine_names"), "Machines (comma separated)", paste(ex$machines, collapse = ", "), updateOn = "blur"),
-      textInput(ns("location_names"), "Locations (comma separated)", paste(ex$locations, collapse = ", "), updateOn = "blur"),
+      textInput(ns("location_names"), "Locations (comma separated)", paste(ex$locations, collapse = ", "), updateOn = "blur")),
+      set_card("Costs",
       grid_input_ui(ns("cost"), "Cost of each machine in each location", add_rows = FALSE,
-                    hint = "Type M where a machine is not allowed in a location. You can paste a block copied from Excel.")
+                    hint = "Type M where a machine is not allowed in a location. You can paste a block copied from Excel."))
     ),
-    mainPanel(
-      div(class = "result-title", "Assignment model (Hungarian method)"),
-      uiOutput(ns("summary")),
-      uiOutput(ns("kpis")),
+      stage(top = uiOutput(ns("summary")), kpis = uiOutput(ns("kpis"))),
       table_head("Optimal assignment", excel_button(ns("download"))),
       uiOutput(ns("assign_table")),
       h4("Cost matrix used"),
       uiOutput(ns("matrix")),
-      h4("Solution steps"),
+      h4("Solution steps of the Hungarian method"),
       uiOutput(ns("steps"))
-    )
   )
 }
 

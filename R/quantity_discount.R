@@ -46,32 +46,27 @@ discount_example <- function() as_grid(data.frame("From quantity" = c(1, 500, 10
 # ---------------------------------------------------------------------
 quantity_discount_ui <- function(id) {
   ns <- NS(id)
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(c("\\(G_j(Q) = \\lambda c_j + \\dfrac{K\\lambda}{Q} + \\dfrac{h_j Q}{2}\\)",
-                    "\\(EOQ_j = \\sqrt{\\dfrac{2K\\lambda}{h_j}}, \\quad h_j = I c_j\\)")),
-      item_input_ui(ns("items")),
-      h4("Price breaks"),
+  tool_page(cols = c(1, 1.15, 1.6),
+    formula = c("\\(G_j(Q) = \\lambda c_j + \\dfrac{K\\lambda}{Q} + \\dfrac{h_j Q}{2}\\)",
+                    "\\(EOQ_j = \\sqrt{\\dfrac{2K\\lambda}{h_j}}, \\quad h_j = I c_j\\)"),
+    settings = list(
+      set_card("Item data", class = "set-stack", item_input_ui(ns("items"))),
+      set_card("Price breaks",
       grid_input_ui(ns("breaks"), "Order quantity from ... and its unit price",
                     hint = "One row per price range, smallest quantity first. The price applies to all units of the order."),
-      actionLink(ns("example_breaks"), "Load example data", class = "template-link"),
-      h4("Item"),
+      actionLink(ns("example_breaks"), "Load example data", class = "template-link")),
+      set_card("Item", class = "set-item",
       number_with_unit(ns, "demand", "Demand \u03bb (units)", 600, "year"),
       numericInput(ns("order_cost"), "Ordering cost K (per order)", 8, min = 0),
       holding_ui(ns, h = 0.06, i = 20),
       lead_time_ui(ns, 2, "week"),
-      work_days_ui(ns)
+      work_days_ui(ns))
     ),
-    mainPanel(
-      div(class = "result-title", "All-units quantity discount"),
-      uiOutput(ns("summary")),
-      uiOutput(ns("kpis")),
-      plotOutput(ns("plot"), height = "380px"),
+      stage(top = uiOutput(ns("summary")), kpis = uiOutput(ns("kpis")), plot = plotOutput(ns("plot"), height = "380px")),
       table_head("Comparison of the prices", excel_button(ns("download"))),
       uiOutput(ns("price_table")),
       uiOutput(ns("rounding")),
       p(class = "result-note", "EOQ above its range: the range is skipped (no candidate), because ordering more at the next lower price is cheaper.")
-    )
   )
 }
 
@@ -141,7 +136,7 @@ quantity_discount_server <- function(id) {
           paste0(" Rounding down to ", units_text(low[j]), " would cost ", num_text(cost[j]), " instead of ", num_text(r$row$total), "."))
     })
 
-    output$plot <- renderPlot({
+    output$plot <- renderPlot(on_stage({
       r <- quiet(result); t <- r$table; n <- nrow(t)
       cols <- many_colors(n)
       xmax <- 1.35 * max(t$from, t$Q, min(t$eoq), na.rm = TRUE)
@@ -166,7 +161,7 @@ quantity_discount_server <- function(id) {
       par(op)
       text_inside(t$Q[r$best], t$total[r$best], paste("best: Q =", num_text(t$Q[r$best])), cex = 0.82, pos = 1, offset = 0.8, font = 2, col = app_colors$ink)
       plot_legend(paste("Price", num_text(t$price, 4)), cols)
-    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
+    }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
     output$download <- download_excel("quantity_discount", function() list(Prices = price_table(result())))
   })
 }

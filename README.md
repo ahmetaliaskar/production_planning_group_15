@@ -30,7 +30,7 @@ Features for everyday use:
 - **Data Library**: load many files or a whole folder at once (every Excel sheet becomes a dataset),
   then pick any dataset in any tab from its "data library" list
 - **Load example data** button and an **empty Excel template** in every data panel
-- Drag and drop a file onto the left panel or onto the "Drop a file here" card
+- Drag and drop a file onto the settings or onto the "Drop a file here" card
 - Data check: text cells, empty rows, gaps (filled by interpolation), a "Total" row, dates out of order,
   negative and zero values, and numbers that can be read in two ways (1.280) are reported
 - A wrong or missing input gives one clear warning at the top of the results
@@ -48,6 +48,7 @@ R/
   forecast_common.R     shared tools of the forecasting modules
   aggregate_common.R    "Data and Costs" tab and shared tools of aggregate planning
   app_theme.R           theme, colors, chart style and the Home page
+  app_layout.R          layout of the method pages: page head, settings cards, main result with its chart
   example_data.R        built-in example data
   data_library.R        the Data Library (many files / a folder, every sheet a dataset)
   grid_input.R          editable tables, input checks, result tables (layout, location, inventory)

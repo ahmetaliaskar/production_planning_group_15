@@ -134,8 +134,7 @@ item_store <- function(session) {
 item_input_ui <- function(id, select = TRUE) {
   ns <- NS(id)
   tagList(
-    h4("Item data (Excel or csv)"),
-    fileInput(ns("items_file"), "Upload an item list (.xlsx, .xls or .csv)", accept = c(".xlsx", ".xls", ".csv")),
+    fileInput(ns("items_file"), "Upload or drop a list (.xlsx, .xls or .csv)", accept = c(".xlsx", ".xls", ".csv")),
     div(class = "data-actions", example_button(ns), downloadLink(ns("template"), "Empty Excel template", class = "template-link")),
     if (select) selectInput(ns("item"), "Item", choices = c("(manual input)" = "")),
     uiOutput(ns("check"))

@@ -471,13 +471,13 @@ write_input_template <- function(file) {
 series_input_ui <- function(id) {
   ns <- NS(id)
   tagList(
-    fileInput(ns("file"), "Upload data (.xlsx, .xls or .csv)",
+    fileInput(ns("file"), "Upload or drop a file (.xlsx, .xls or .csv)",
               accept = c(".xlsx", ".xls", ".csv")),
     div(class = "data-actions", example_button(ns),
         downloadLink(ns("template"), "Empty Excel template", class = "template-link")),
-    selectInput(ns("dataset"), "Or choose from the data library", choices = c("(none loaded yet)" = "")),
-    selectInput(ns("column"), "Series (demand column)", choices = NULL),
-    selectInput(ns("label_col"), "Period names / dates (optional)", choices = c("(none)" = "")),
+    selectInput(ns("dataset"), "Or from the library", choices = c("(none loaded yet)" = "")),
+    selectInput(ns("column"), "Demand column", choices = NULL),
+    selectInput(ns("label_col"), "Period names", choices = c("(none)" = "")),
     uiOutput(ns("check"))
   )
 }
@@ -516,7 +516,7 @@ series_input_server <- function(id, example_column = "Seasonal", example_data = 
       nms <- names(lib())
       sel <- if (isTruthy(input$dataset) && input$dataset %in% nms) input$dataset else ""
       updateSelectInput(session, "dataset",
-                        choices = c(if (length(nms)) c("(choose a dataset)" = "") else c("(none loaded yet)" = ""), nms),
+                        choices = c(if (length(nms)) c("(choose data)" = "") else c("(none loaded yet)" = ""), nms),
                         selected = sel)
     })
     observeEvent(input$dataset, {
@@ -655,7 +655,7 @@ parameter_mode_ui <- function(ns, manual, auto = NULL,
                              "Search for the best values" = "auto")),
     conditionalPanel("input.mode == 'manual'", ns = ns, manual),
     conditionalPanel("input.mode == 'auto'", ns = ns, auto,
-                     selectInput(ns("criterion"), "Choose the best values by",
+                     selectInput(ns("criterion"), "Best values by",
                                  choices = criteria))
   )
 }
@@ -701,7 +701,7 @@ suggest_initial_values <- function(session, d) {
 }
 
 horizon_ui <- function(ns, value = 4) {
-  numericInput(ns("h"), "Number of future periods to forecast",
+  numericInput(ns("h"), "Future periods",
                value = value, min = 1, step = 1)
 }
 
@@ -732,7 +732,7 @@ horizon <- function(input) {
 # remaining periods (including its parameter search) and its forecasts for the
 # hidden periods are compared with what really happened.
 holdout_ui <- function(ns) {
-  numericInput(ns("test"), "Hold-out test periods (0 = none)", value = 0, min = 0, step = 1)
+  numericInput(ns("test"), "Hold-out periods", value = 0, min = 0, step = 1)
 }
 
 holdout_k <- function(input) {
@@ -783,21 +783,22 @@ add_holdout <- function(r, input, compute) {
 # `extra`: module-specific outputs shown right below the forecast plot.
 forecast_results_ui <- function(ns, extra = NULL) {
   tagList(
-    div(class = "result-title", textOutput(ns("headline"), inline = TRUE)),
-    uiOutput(ns("kpis")),
-    plotOutput(ns("forecast_plot"), height = "360px"),
-    p(class = "result-note", textOutput(ns("test_note"), inline = TRUE)),
-    extra,
-    fluidRow(
-      column(6, h4("Error measures"), tableOutput(ns("error_table"))),
-      column(6, h4("Parameters used"), tableOutput(ns("param_table")))
+    stage(class = "stage-forecast",
+      title = textOutput(ns("headline"), inline = TRUE),
+      kpis = uiOutput(ns("kpis")),
+      plot = plotOutput(ns("forecast_plot"), height = "340px"),
+      note = textOutput(ns("test_note"), inline = TRUE)
     ),
+    div(class = "result-tables",
+      div(h4("Future forecasts"), tableOutput(ns("future_table"))),
+      div(h4("Error measures"), tableOutput(ns("error_table"))),
+      div(h4("Parameters used"), tableOutput(ns("param_table")))
+    ),
+    extra,
     h4(textOutput(ns("test_title"))),
     tableOutput(ns("test_table")),
     h4(textOutput(ns("search_title"))),
     tableOutput(ns("search_table")),
-    h4("Forecasts for future periods"),
-    tableOutput(ns("future_table")),
     div(class = "table-head", h4("Calculations by period"),
         downloadButton(ns("download"), "Download Excel", class = "btn-sm btn-outline-secondary")),
     tableOutput(ns("period_table"))
@@ -840,7 +841,7 @@ render_forecast_results <- function(output, result) {
     tst <- if (!is.null(r$test$errors)) r$test$errors else NULL
     percent <- function(x) if (is.na(x)) "-" else paste(fmt_num(x), "%")
     sub <- function(m) if (is.null(tst)) "in-sample" else
-      paste0("in-sample  |  test: ", if (m == "MAPE") percent(tst[[m]]) else fmt_num(tst[[m]], if (m == "MSE") decimals_mse(r$d) else decimals(r$d)))
+      tagList("in-sample", span(class = "test", paste0("test: ", if (m == "MAPE") percent(tst[[m]]) else fmt_num(tst[[m]], if (m == "MSE") decimals_mse(r$d) else decimals(r$d)))))
     div(class = "kpi-row",
         kpi_tile("Next-period forecast", fmt_num(r$future[1], decimals(r$d)),
                  paste("Period", period_label(r$d, length(r$d) + 1))),
@@ -849,7 +850,7 @@ render_forecast_results <- function(output, result) {
         kpi_tile("MAPE", percent(err[["MAPE"]]), sub("MAPE")))
   })
 
-  output$forecast_plot <- renderPlot({
+  output$forecast_plot <- renderPlot(on_stage({
     r <- result()
     n <- length(r$d); h <- length(r$future)
     cols <- app_colors
@@ -889,7 +890,7 @@ render_forecast_results <- function(output, result) {
     }
     text(x_future, yr[1], "Forecast", adj = c(0, 0), cex = 0.8, col = cols$ink_2)
     plot_legend(labs, lc, lty = lt)
-  }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
+  }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
   output$test_note <- renderText({
     t <- result()$test
@@ -997,16 +998,14 @@ forecast_test_table <- function(r) {
 }
 
 # A complete page for a forecasting method:
-# data input + the module's own controls on the left, results on the right.
-forecast_page <- function(ns, explanation, ...) {
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(explanation),
-      series_input_ui(ns("data")),
-      ...,
-      horizon_ui(ns),
-      holdout_ui(ns)
+# data input and the module's own controls on top, the results below.
+forecast_page <- function(ns, explanation, ..., extra = NULL) {
+  tool_page(cols = c(1.75, 1.35, 0.62), formula = explanation,
+    settings = list(
+      set_card("Data", class = "set-data", series_input_ui(ns("data"))),
+      set_card("Method", ...),
+      set_card("Forecast", horizon_ui(ns), holdout_ui(ns))
     ),
-    mainPanel(forecast_results_ui(ns))
+    forecast_results_ui(ns, extra)
   )
 }

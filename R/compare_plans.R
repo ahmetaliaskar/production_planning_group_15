@@ -43,37 +43,34 @@ compare_plans_table <- function(ap, results) {
 # ---------------------------------------------------------------------
 compare_plans_ui <- function(id) {
   ns <- NS(id)
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(c("The total cost of every plan, side by side.",
-                    "Whole-worker versions are compared.")),
-      helpText(strong("Why is the LP nearly always the cheapest?"),
-               "The LP minimizes the same total cost over all plans; the chase, level",
-               "and mixed plans are just some of those plans. So with fractional workers",
-               "they can tie with the LP but never beat it. Another plan can only be cheaper",
-               "here because the workers are rounded up to whole numbers, or because the",
-               "transportation method uses an option (overtime, subcontracting or idle time)",
-               "that is off in the LP tab.",
-               "Which heuristic comes closest depends on the costs -",
-               "load an example to see it:"),
-      selectInput(ns("example_key"), NULL,
+  tool_page(cols = c(1, 1.6),
+    formula = c("The total cost of every plan, side by side.",
+                "Whole-worker versions are compared."),
+    settings = list(
+      set_card("Example",
+      selectInput(ns("example_key"), "Load an example to compare",
                   choices = setNames(names(example_aggregate_scenarios()),
                                      vapply(example_aggregate_scenarios(), `[[`, "", "label"))),
       actionButton(ns("example"), "Load this example", icon = icon("table"),
                    class = "btn-sm btn-outline-primary example-btn"),
       helpText("Each plan uses the settings of its own tab (LP options, transportation",
                "workforce, mixed-plan change periods). Data and costs come from",
-               "the 'Data and Costs' tab.")
+               "the 'Data and Costs' tab.")),
+      set_card("Why is the LP nearly always the cheapest?",
+      helpText("The LP minimizes the same total cost over all plans; the chase, level",
+               "and mixed plans are just some of those plans. So with fractional workers",
+               "they can tie with the LP but never beat it. Another plan can only be cheaper",
+               "here because the workers are rounded up to whole numbers, or because the",
+               "transportation method uses an option (overtime, subcontracting or idle time)",
+               "that is off in the LP tab.",
+               "Which heuristic comes closest depends on the costs -",
+               "load an example to see it."))
     ),
-    mainPanel(
-      div(class = "result-title", "Comparison of the aggregate plans"),
-      uiOutput(ns("kpis")),
-      plotOutput(ns("bar_plot"), height = "320px"),
+      stage(kpis = uiOutput(ns("kpis")), plot = plotOutput(ns("bar_plot"), height = "320px")),
       div(class = "table-head", h4("Cost of each item by plan"),
           downloadButton(ns("download"), "Download Excel", class = "btn-sm btn-outline-secondary")),
       tableOutput(ns("table")),
       p(class = "result-note", textOutput(ns("note"), inline = TRUE))
-    )
   )
 }
 
@@ -110,9 +107,9 @@ compare_plans_server <- function(id, ap, plans) {
                    paste0(fmt_num(100 * (worst - tab$Total[1]) / worst, 1), " % of ", tab$Plan[nrow(tab)])))
     })
 
-    output$bar_plot <- renderPlot({
+    output$bar_plot <- renderPlot(on_stage({
       plot_ranking(table()$Plan, table()$Total, "Total cost by plan (lower is better)", 0)
-    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
+    }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
     output$table <- renderTable({
       tab <- table()

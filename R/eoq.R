@@ -74,31 +74,26 @@ plot_inventory_eoq <- function(Q, lambda, tau, rp, work_days) {
 # ---------------------------------------------------------------------
 eoq_ui <- function(id) {
   ns <- NS(id)
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(c("\\(Q^* = \\sqrt{\\dfrac{2K\\lambda}{h}}, \\quad T = \\dfrac{Q}{\\lambda}\\)",
+  tool_page(cols = c(1, 2.3),
+    formula = c("\\(Q^* = \\sqrt{\\dfrac{2K\\lambda}{h}}, \\quad T = \\dfrac{Q}{\\lambda}\\)",
                     "\\(G(Q) = \\dfrac{K\\lambda}{Q} + \\dfrac{hQ}{2}, \\quad R = \\lambda\\tau\\)",
-                    "If \\(\\tau > T\\): \\(R = \\lambda\\tau - nQ\\), \\(n\\) = orders on the way")),
-      item_input_ui(ns("items")),
-      h4("Item"),
+                    "If \\(\\tau > T\\): \\(R = \\lambda\\tau - nQ\\), \\(n\\) = orders on the way"),
+    settings = list(
+      set_card("Item data", class = "set-stack", item_input_ui(ns("items"))),
+      set_card("Item", class = "set-item",
       number_with_unit(ns, "demand", "Demand \u03bb (units)", 60, "week"),
       numericInput(ns("order_cost"), "Ordering cost K (per order)", 12, min = 0),
       holding_ui(ns, h = 0.005, i = 25, c = 0.02),
       lead_time_ui(ns, 4, "month"),
-      work_days_ui(ns)
+      work_days_ui(ns))
     ),
-    mainPanel(
-      div(class = "result-title", "EOQ and reorder point"),
-      uiOutput(ns("summary")),
-      uiOutput(ns("kpis")),
-      plotOutput(ns("plot"), height = "340px"),
+      stage(top = uiOutput(ns("summary")), kpis = uiOutput(ns("kpis")), plot = plotOutput(ns("plot"), height = "340px")),
       h4("Results"),
       uiOutput(ns("result_table")),
       uiOutput(ns("reorder_note")),
       h4("Values used in the calculation (all per year)"),
       uiOutput(ns("converted")),
       uiOutput(ns("policy_block"))
-    )
   )
 }
 
@@ -129,9 +124,9 @@ eoq_server <- function(id) {
           kpi_tile("Orders per year", num_text(1 / r$T)),
           kpi_tile("Annual cost", num_text(r$costs[["total"]]), "ordering + holding"))
     })
-    output$plot <- renderPlot({
+    output$plot <- renderPlot(on_stage({
       r <- quiet(result); plot_inventory_eoq(r$Q, r$lambda, r$tau, r, r$wd)
-    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
+    }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
     output$result_table <- renderUI({
       r <- quiet(result)
       result_table(data.frame(

@@ -44,36 +44,36 @@ guess_column <- function(cols, patterns, exclude = character(0)) {
 
 aggregate_data_ui <- function(id) {
   ns <- NS(id)
-  sidebarLayout(
-    sidebarPanel(
-      helpText("Enter the data once here; every Aggregate Planning tab uses it."),
-      h4("1. Demand data"),
-      fileInput(ns("file"), "Upload data (.xlsx, .xls or .csv)",
+  tool_page(cols = c(2.1, 1, 1),
+    formula = "Enter the data once here; every Aggregate Planning tab uses it.",
+    settings = list(
+      set_card("Demand data", class = "set-data set-wide",
+      fileInput(ns("file"), "Upload or drop a file (.xlsx, .xls or .csv)",
                 accept = c(".xlsx", ".xls", ".csv")),
       div(class = "data-actions", example_button(ns),
           downloadLink(ns("template"), "Empty Excel template", class = "template-link")),
-      selectInput(ns("dataset"), "Or choose from the data library", choices = c("(none loaded yet)" = "")),
+      selectInput(ns("dataset"), "Or from the library", choices = c("(none loaded yet)" = "")),
       selectInput(ns("name_col"), "Period names column", choices = NULL),
       selectInput(ns("demand_col"), "Demand forecast column", choices = NULL),
       selectInput(ns("days_col"), "Working days column", choices = NULL),
       textInput(ns("names"), "Period names (comma separated, you can edit them)"),
-      uiOutput(ns("names_note")),
+      uiOutput(ns("names_note"))),
 
-      h4("2. Costs"),
+      set_card("Costs",
       numericInput(ns("c_hire"), "Hiring cost per worker (c_H)", value = 500, min = 0),
       numericInput(ns("c_fire"), "Firing cost per worker (c_F)", value = 1000, min = 0),
       numericInput(ns("c_hold"), "Holding cost per unit per period (c_I)", value = 80, min = 0),
       numericInput(ns("c_reg"), "Regular time cost per unit (c_R)", value = 0, min = 0),
       numericInput(ns("c_ot"), "Overtime cost per unit (c_O)", value = 0, min = 0),
       numericInput(ns("c_idle"), "Idle time cost per unit (c_U)", value = 0, min = 0),
-      numericInput(ns("c_sub"), "Subcontracting cost per unit (c_S)", value = 0, min = 0),
+      numericInput(ns("c_sub"), "Subcontracting cost per unit (c_S)", value = 0, min = 0)),
 
-      h4("3. Plant data"),
+      set_card("Plant data",
       numericInput(ns("W0"), "Starting workforce W_0", value = 300, min = 0),
       numericInput(ns("I0"), "Starting inventory I_0", value = 500, min = 0),
-      numericInput(ns("IT"), "Required ending inventory I_T", value = 600, min = 0),
+      numericInput(ns("IT"), "Required ending inventory I_T", value = 600, min = 0)),
 
-      h4("4. Productivity K (units per worker per day)"),
+      set_card("Productivity K (units per worker per day)",
       radioButtons(ns("k_mode"), NULL,
                    choices = c("Enter K directly" = "direct",
                                "Compute K from past data" = "past")),
@@ -85,16 +85,12 @@ aggregate_data_ui <- function(id) {
         numericInput(ns("past_workers"), "Number of workers", value = 76, min = 0),
         numericInput(ns("past_days"), "Working days", value = 22, min = 0),
         helpText("K = units produced / (workers x working days)")
-      )
+      ))
     ),
-    mainPanel(
-      div(class = "result-title", "Data and costs"),
-      uiOutput(ns("data_kpis")),
-      plotOutput(ns("demand_plot"), height = "300px"),
+      stage(kpis = uiOutput(ns("data_kpis")), plot = plotOutput(ns("demand_plot"), height = "320px")),
       div(class = "table-head", h4("Data used by the Aggregate Planning tabs"),
           downloadButton(ns("download"), "Download Excel", class = "btn-sm btn-outline-secondary")),
       tableOutput(ns("data_table"))
-    )
   )
 }
 
@@ -133,7 +129,7 @@ aggregate_data_server <- function(id) {
       nms <- names(lib())
       sel <- if (isTruthy(input$dataset) && input$dataset %in% nms) input$dataset else ""
       updateSelectInput(session, "dataset",
-                        choices = c(if (length(nms)) c("(choose a dataset)" = "") else c("(none loaded yet)" = ""), nms),
+                        choices = c(if (length(nms)) c("(choose data)" = "") else c("(none loaded yet)" = ""), nms),
                         selected = sel)
     })
     observeEvent(input$dataset, {
@@ -317,7 +313,7 @@ aggregate_data_server <- function(id) {
                  "Cum. net demand" = cumsum(a$Dnet), check.names = FALSE)
     }, align = "lrrrrr")
 
-    output$demand_plot <- renderPlot({
+    output$demand_plot <- renderPlot(on_stage({
       a <- ap()
       plot_setup(mar = c(3, 5.2, 2.6, 1))
       yr <- c(min(0, a$Dnet), max(a$Dnet) * 1.08)
@@ -330,7 +326,7 @@ aggregate_data_server <- function(id) {
       # the values are written above the bars if they fit next to each other
       if (max(strwidth(fmt_num(a$Dnet, 0), cex = 0.78)) < 1.15)
         text(bp, a$Dnet, fmt_num(a$Dnet, 0), pos = 3, cex = 0.78, col = app_colors$ink_2, xpd = TRUE)
-    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
+    }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
     ap
   })
@@ -430,10 +426,10 @@ is_whole <- function(W, units = 1) all(abs(W - round(W)) < worker_round_off(unit
 
 ap_results_ui <- function(ns) {
   tagList(
-    div(class = "result-title", textOutput(ns("headline"), inline = TRUE)),
-    uiOutput(ns("kpis")),
-    p(class = "result-note", textOutput(ns("note"), inline = TRUE)),
-    plotOutput(ns("cum_plot"), height = "340px"),
+    stage(title = textOutput(ns("headline"), inline = TRUE),
+          kpis = uiOutput(ns("kpis")),
+          plot = plotOutput(ns("cum_plot"), height = "340px"),
+          note = textOutput(ns("note"), inline = TRUE)),
     h4("Cost of each item"),
     tableOutput(ns("cost_table")),
     div(class = "table-head", h4(textOutput(ns("plan_title_1"))),
@@ -504,10 +500,10 @@ render_ap_results <- function(output, ap, result, extra_sheets = NULL) {
           collapse = " ")
   })
 
-  output$cum_plot <- renderPlot({
+  output$cum_plot <- renderPlot(on_stage({
     r <- result(); a <- ap()
     plot_cumulative(r$plans, a)
-  }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
+  }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
   output$cost_table <- renderTable({
     r <- result(); a <- ap()
@@ -560,13 +556,16 @@ ap_with_rounding <- function(original, rounded_fn) {
   }
 }
 
-# A complete page: the module's own controls on the left, results on the right.
+# A complete page: the example and the module's own controls, then the results.
 # `example`: key of this tab's example in example_aggregate_scenarios() (optional).
 ap_page <- function(ns, explanation, ..., extra_main = NULL, example = NULL) {
-  sidebarLayout(
-    sidebarPanel(formula_box(explanation),
-                 if (!is.null(example)) ap_example_box(ns, example), ...,
-                 helpText("Data, costs, K and plant data come from the 'Data and Costs' tab.")),
-    mainPanel(ap_results_ui(ns), extra_main)
+  own <- list(...)
+  tool_page(cols = if (length(own)) c(1, 1.35) else 1, formula = explanation,
+    settings = list(
+      set_card("Data", class = "set-example",
+               if (!is.null(example)) ap_example_box(ns, example),
+               helpText("Data, costs, K and plant data come from the 'Data and Costs' tab.")),
+      if (length(own)) set_card("Settings", own)),
+    ap_results_ui(ns), extra_main
   )
 }

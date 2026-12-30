@@ -57,25 +57,22 @@ point_names <- function(p, extra, names) {
 # ---------------------------------------------------------------------
 load_distance_ui <- function(id) {
   ns <- NS(id)
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(c("\\(LD = \\sum_i w_i\\, d_i\\)",
-                    "Centre of gravity: \\(x^* = \\dfrac{\\sum w_i a_i}{\\sum w_i}, \\; y^* = \\dfrac{\\sum w_i b_i}{\\sum w_i}\\)")),
+  tool_page(cols = c(1, 1),
+    formula = c("\\(LD = \\sum_i w_i\\, d_i\\)",
+                    "Centre of gravity: \\(x^* = \\dfrac{\\sum w_i a_i}{\\sum w_i}, \\; y^* = \\dfrac{\\sum w_i b_i}{\\sum w_i}\\)"),
+    settings = list(
+      set_card("Existing points",
       div(class = "data-actions", example_button(ns), clear_button(ns)),
-      points_grid_ui(ns),
-      grid_input_ui(ns("sites"), "Candidate sites"),
-      radioButtons(ns("metric"), "Distance", c("Rectilinear" = "rectilinear", "Euclidean" = "euclidean"), inline = TRUE)
+      points_grid_ui(ns)),
+      set_card("Candidate sites",
+      grid_input_ui(ns("sites"), "Name and coordinates of each site"),
+      radioButtons(ns("metric"), "Distance", c("Rectilinear" = "rectilinear", "Euclidean" = "euclidean"), inline = TRUE))
     ),
-    mainPanel(
-      div(class = "result-title", "Load-distance and centre of gravity"),
-      uiOutput(ns("summary")),
-      uiOutput(ns("kpis")),
-      plotOutput(ns("plot"), height = "380px"),
+      stage(top = uiOutput(ns("summary")), kpis = uiOutput(ns("kpis")), plot = plotOutput(ns("plot"), height = "380px")),
       table_head("Load-distance score of the candidate sites", excel_button(ns("download"))),
       uiOutput(ns("score_table")),
       h4("Load x distance for each point"),
       uiOutput(ns("detail_table"))
-    )
   )
 }
 
@@ -115,7 +112,7 @@ load_distance_server <- function(id) {
           kpi_tile("Best site", paste(r$sites[is_lowest(r$ld)], collapse = " or ")), kpi_tile("Lowest score", num_text(min(r$ld))),
           kpi_tile("Centre of gravity x", fmt_num(r$cog[1], 3)), kpi_tile("Centre of gravity y", fmt_num(r$cog[2], 3)))
     })
-    output$plot <- renderPlot({
+    output$plot <- renderPlot(on_stage({
       r <- quiet(result); best <- is_lowest(r$ld)
       draw_points(r$p, r$s[, 1], r$s[, 2])
       points(r$s, pch = 22, cex = 1.7, bg = ifelse(best, app_colors$series[3], "#ffffff"), col = app_colors$series[3], lwd = 1.6)
@@ -123,7 +120,7 @@ load_distance_server <- function(id) {
       point_names(r$p, rbind(r$s, r$cog), c(r$sites, ""))
       plot_legend(c("Existing point (size = load)", "Candidate (filled = best)", "Centre of gravity"),
                   app_colors$series[c(1, 3, 2)], pch = c(16, 15, 4), lty = NA)
-    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
+    }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
     score_table <- function(r) {
       o <- order(r$ld)

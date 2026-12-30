@@ -48,24 +48,21 @@ pairwise_example <- function() {
 # ---------------------------------------------------------------------
 pairwise_exchange_ui <- function(id) {
   ns <- NS(id)
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(c("Cost \\(= \\sum_i \\sum_j f_{ij}\\,(|x_i - x_j| + |y_i - y_j|)\\)",
-                    "Exchange of two departments = swap of their centroids")),
+  tool_page(cols = c(1, 1.2),
+    formula = c("Cost \\(= \\sum_i \\sum_j f_{ij}\\,(|x_i - x_j| + |y_i - y_j|)\\)",
+                    "Exchange of two departments = swap of their centroids"),
+    settings = list(
+      set_card("Departments",
       div(class = "data-actions", example_button(ns), clear_button(ns)),
-      grid_input_ui(ns("centroids"), "Centroid of each department", hint = "You can paste a block copied from Excel."),
-      grid_input_ui(ns("flow"), "Flow (from row to column)", add_rows = FALSE, hint = "Empty = no flow.")
+      grid_input_ui(ns("centroids"), "Centroid of each department", hint = "You can paste a block copied from Excel.")),
+      set_card("Flow",
+      grid_input_ui(ns("flow"), "Flow (from row to column)", add_rows = FALSE, hint = "Empty = no flow."))
     ),
-    mainPanel(
-      div(class = "result-title", "Pairwise exchange (CRAFT idea)"),
-      uiOutput(ns("summary")),
-      uiOutput(ns("kpis")),
-      plotOutput(ns("plot"), height = "auto"),
+      stage(top = uiOutput(ns("summary")), kpis = uiOutput(ns("kpis")), plot = plotOutput(ns("plot"), height = "auto")),
       table_head("Centroids before and after", excel_button(ns("download"))),
       uiOutput(ns("final_table")),
       h4("Candidate exchanges in every iteration"),
       uiOutput(ns("iterations"))
-    )
   )
 }
 
@@ -119,18 +116,18 @@ pairwise_exchange_server <- function(id) {
           kpi_tile("Cost reduction", num_text(r$start - r$cost)), kpi_tile("Exchanges applied", length(swaps(r))))
     })
 
-    output$plot <- renderPlot({
+    output$plot <- renderPlot(on_stage({
       r <- quiet(result)
       par(mfrow = if (plot_is_narrow()) c(2, 1) else c(1, 2))
       draw <- function(xy, title) {
         map_frame(r$first[, 1], r$first[, 2], main = title)
         moved <- rowSums(abs(xy - r$first)) > 0
         points(xy, pch = 21, cex = 4, col = NA, bg = ifelse(moved, app_colors$series[2], app_colors$series[1]))
-        if (max(nchar(r$dep)) <= 3) text(xy, r$dep, col = "#ffffff", font = 2, cex = 0.85, xpd = TRUE)
+        if (max(nchar(r$dep)) <= 3) text(xy, r$dep, col = app_colors$on_mark, font = 2, cex = 0.85, xpd = TRUE)
         else point_labels(xy[, 1], xy[, 2], short_name(r$dep), size = 4, cex = 0.85, font = 2, col = app_colors$ink)
       }
       draw(r$first, "Starting centroids"); draw(r$xy, "Final centroids (moved = orange)")
-    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE,
+    }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE,
     height = function() if (isTRUE(session$clientData[[paste0("output_", session$ns("plot"), "_width")]] < 540)) 640 else 340)
 
     final_table <- function(r) data.frame(Department = r$dep, "Start x" = r$first[, 1], "Start y" = r$first[, 2],

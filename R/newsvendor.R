@@ -59,17 +59,17 @@ newsvendor_example <- function() as_grid(data.frame(
 # ---------------------------------------------------------------------
 newsvendor_ui <- function(id) {
   ns <- NS(id)
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(c("\\(c_o = c - v, \\quad c_u = r - c + g\\)",
-                    "\\(F(Q^*) = \\dfrac{c_u}{c_u + c_o}, \\quad Q^* = \\mu + z\\sigma\\)")),
-      item_input_ui(ns("items")),
-      h4("Costs"),
+  tool_page(cols = c(1, 1.1, 1.4),
+    formula = c("\\(c_o = c - v, \\quad c_u = r - c + g\\)",
+                    "\\(F(Q^*) = \\dfrac{c_u}{c_u + c_o}, \\quad Q^* = \\mu + z\\sigma\\)"),
+    settings = list(
+      set_card("Item data", class = "set-stack", item_input_ui(ns("items"))),
+      set_card("Costs",
       numericInput(ns("nv_cost"), "Unit cost c", 0.25, min = 0),
       numericInput(ns("price"), "Selling price r", 0.75, min = 0),
       numericInput(ns("salvage"), "Salvage value v", 0.10, min = 0),
-      numericInput(ns("penalty"), "Penalty for a lost customer g (optional)", 0, min = 0),
-      h4("Demand in the period"),
+      numericInput(ns("penalty"), "Penalty for a lost customer g (optional)", 0, min = 0)),
+      set_card("Demand in the period and stock",
       radioButtons(ns("dist"), "Distribution", c("Normal" = "normal", "Discrete table" = "discrete")),
       conditionalPanel("input.dist == 'normal'", ns = ns,
         numericInput(ns("mu"), "Mean \u03bc", 11.73, min = 0),
@@ -79,20 +79,13 @@ newsvendor_ui <- function(id) {
         grid_input_ui(ns("table"), "Demand values and their probability",
                       hint = "Probabilities (sum 1), percentages (sum 100) or frequencies. You can paste a block copied from Excel."),
         actionLink(ns("example_table"), "Load example data", class = "template-link")),
-      h4("Stock"),
-      numericInput(ns("start"), "Starting inventory u", 0, min = 0)
+      numericInput(ns("start"), "Starting inventory u", 0, min = 0))
     ),
-    mainPanel(
-      div(class = "result-title", "Single period model (newsvendor)"),
-      uiOutput(ns("summary")),
-      uiOutput(ns("note")),
-      uiOutput(ns("kpis")),
-      plotOutput(ns("plot"), height = "360px"),
+      stage(top = tagList(uiOutput(ns("summary")), uiOutput(ns("note"))), kpis = uiOutput(ns("kpis")), plot = plotOutput(ns("plot"), height = "360px")),
       table_head("Results", excel_button(ns("download"))),
       uiOutput(ns("result_table")),
       uiOutput(ns("table_title")),
       uiOutput(ns("dist_table"))
-    )
   )
 }
 
@@ -180,7 +173,7 @@ newsvendor_server <- function(id) {
       r <- quiet(result); if (r$normal) return(NULL)
       t <- dist_table(r); result_table(t, 4, marks = mark_rows(t, r$x == r$exact))
     })
-    output$plot <- renderPlot({
+    output$plot <- renderPlot(on_stage({
       r <- quiet(result)
       plot_setup()
       if (r$normal) {
@@ -203,7 +196,7 @@ newsvendor_server <- function(id) {
         text(lo - pad, r$ratio, paste("critical ratio", num_text(r$ratio, 3)), adj = c(0, -0.5), cex = 0.8, col = app_colors$ink_2)
         plot_legend(c("Probability f(Q)", "Cumulative F(Q)", "Q*"), app_colors$series[c(1, 3, 2)], pch = c(15, NA, 15), lty = c(NA, 1, NA))
       }
-    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
+    }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
     output$download <- download_excel("newsvendor", function() {
       r <- result(); c(list(Results = results(r)), if (!r$normal) list(`Demand distribution` = dist_table(r)))
     })

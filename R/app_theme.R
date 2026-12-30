@@ -24,6 +24,7 @@ app_colors <- list(
   border    = "#94a3b855",
   navy      = "#0f1b2d",   # navigation bar
   plot_bg     = "transparent",
+  on_mark     = "#ffffff",     # text on a colored mark
   bar_dim     = "#3b7de85c",   # bars that are not highlighted
   band_future = "#3b7de814",   # shaded future area
   band_test   = "#14a37f17",   # shaded hold-out area
@@ -55,7 +56,7 @@ app_css <- function() {
     .dropdown-header { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: %4$s; }
     .container-fluid > .tab-content { padding: 18px 8px 40px; }
 
-    /* left panel */
+    /* settings of a method */
     .well { background: %5$s; border: 1px solid %3$s; border-radius: 12px;
             box-shadow: 0 1px 2px rgba(0,0,0,.04); padding: 18px; }
     .well h4 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em;
@@ -111,7 +112,7 @@ app_css <- function() {
     .table-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px;
            margin: 22px 0 8px; }
     .table-head h4 { margin: 0 !important; }
-    /* drag and drop: the whole left panel accepts a dropped file */
+    /* drag and drop: the settings of a page accept a dropped file */
     .shiny-input-container:has(input[type=file]) .form-control { border-style: dashed; }
     .shiny-input-container:has(input[type=file])::after {
            content: 'or drag and drop a file anywhere on this panel'; display: block;
@@ -190,7 +191,7 @@ app_nav_js <- function() {
   "))
 }
 
-# Drag and drop: a file dropped anywhere on a left panel (.well) that has a
+# Drag and drop: a file dropped anywhere on the settings (.well) of a page that has a
 # file upload is given to that upload, exactly as if it had been chosen with
 # "Browse...". Shiny itself already handles drops on the file box; those are
 # left to Shiny. Files dropped elsewhere on the page are ignored instead of
@@ -418,14 +419,15 @@ plot_ranking <- function(names, v, main, digits = 2) {
 # ---------------------------------------------------------------------
 # 3) SUMMARY TILES
 # ---------------------------------------------------------------------
+# --len: number of characters, so that a long number is written smaller (see app_layout.R).
 kpi_tile <- function(label, value, sub = NULL) {
-  div(class = "kpi",
+  div(class = "kpi", style = paste0("--len:", max(nchar(value), 1)),
       div(class = "kpi-label", label),
       div(class = if (grepl("[A-Za-z]", value)) "kpi-value kpi-text" else "kpi-value", value),
       if (!is.null(sub)) div(class = "kpi-sub", sub))
 }
 
-# Formula box at the top of the left panel. Each element of `lines` is one line;
+# Formulas of the method; the page head shows them. Each element of `lines` is one line;
 # \( ... \) inside a line is typeset by MathJax.
 formula_box <- function(lines) {
   withMathJax(div(class = "formula-box", lapply(lines, function(l) div(HTML(l)))))

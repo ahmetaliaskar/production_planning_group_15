@@ -72,17 +72,19 @@ parse_families <- function(text) {
 # ---------------------------------------------------------------------
 disaggregation_ui <- function(id) {
   ns <- NS(id)
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(c("\\(Y_j = X\\, \\dfrac{\\sqrt{K_j \\lambda_j}}{\\sum_i \\sqrt{K_i \\lambda_i}}\\)", "\\(a_j \\le Y_j \\le b_j\\)")),
+  tool_page(cols = c(1.4, 1),
+    formula = c("\\(Y_j = X\\, \\dfrac{\\sqrt{K_j \\lambda_j}}{\\sum_i \\sqrt{K_i \\lambda_i}}\\)", "\\(a_j \\le Y_j \\le b_j\\)"),
+    settings = list(
+      set_card("Product families",
       textAreaInput(ns("families"),
-                    "Product families (one per line: Family, Setup cost, Demand, Lower bound, Upper bound)",
+                    "One family per line: Family, Setup cost, Demand, Lower bound, Upper bound",
                     value = paste("Family, Setup cost, Demand, Lower bound, Upper bound",
                                   "A, 1200, 400, 0, 5000",
                                   "B, 800, 250, 0, 5000",
                                   "C, 2000, 600, 100, 5000", sep = "\n"),
-                    rows = 6),
-      radioButtons(ns("source"), "Aggregate production X of each period",
+                    rows = 6)),
+      set_card("Aggregate production",
+      radioButtons(ns("source"), "Production X of each period",
                    choices = c("Take it from an aggregate plan" = "plan",
                                "Type the values" = "manual")),
       conditionalPanel("input.source == 'plan'", ns = ns,
@@ -91,19 +93,16 @@ disaggregation_ui <- function(id) {
                  "If the plan has a whole-worker version, that version is used.")),
       conditionalPanel("input.source == 'manual'", ns = ns,
         textInput(ns("X"), "X values (comma separated, one per period)",
-                  value = "1000, 1200, 900"))
+                  value = "1000, 1200, 900")))
     ),
-    mainPanel(
-      div(class = "result-title", "Disaggregation with the square-root rule"),
-      uiOutput(ns("warning")),
+      stage(title = "Aggregate production split among families",
+            top = uiOutput(ns("warning")),
+            plot = plotOutput(ns("split_plot"), height = "320px")),
       div(class = "step", h4("Square-root weights"), tableOutput(ns("weight_table"))),
-      h4("Aggregate production split among families"),
-      plotOutput(ns("split_plot"), height = "320px"),
       div(class = "table-head", h4("Production of each family by period"),
           downloadButton(ns("download"), "Download Excel", class = "btn-sm btn-outline-secondary")),
       tableOutput(ns("split_table")),
       uiOutput(ns("source_block"))
-    )
   )
 }
 
@@ -197,7 +196,7 @@ disaggregation_server <- function(id, ap, plans = list()) {
       s <- source_plan(); plot_cumulative(s$plans, s$a)
     }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
-    output$split_plot <- renderPlot({
+    output$split_plot <- renderPlot(on_stage({
       Y <- split()
       cols <- many_colors(ncol(Y))
       plot_setup(mar = c(3, 5.2, 2.6, 1))
@@ -208,6 +207,6 @@ disaggregation_server <- function(id, ap, plans = list()) {
               axes = FALSE)
       bottom_axis(as.vector(bp), names(X()), ticks = FALSE)
       plot_legend(short_name(colnames(Y)), cols, pch = 15, lty = NA, lwd = NA)
-    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
+    }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
   })
 }

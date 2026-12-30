@@ -48,27 +48,26 @@ from_to_example <- function() {
 # ---------------------------------------------------------------------
 from_to_chart_ui <- function(id) {
   ns <- NS(id); ex <- from_to_example()
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(c("\\(C_{ij} = n_{ij}\\; d_{ij}\\; c\\)", "Total cost \\(= \\sum_i \\sum_j C_{ij}\\)")),
+  tool_page(cols = c(1, 1),
+    formula = c("\\(C_{ij} = n_{ij}\\; d_{ij}\\; c\\)", "Total cost \\(= \\sum_i \\sum_j C_{ij}\\)"),
+    settings = list(
+      set_card("Departments and cost", class = "set-wide",
       div(class = "data-actions", example_button(ns), clear_button(ns)),
       textInput(ns("dept_names"), "Departments (comma separated)", paste(ex$departments, collapse = ", "), updateOn = "blur"),
-      grid_input_ui(ns("trips"), "Number of trips (from row to column)", add_rows = FALSE,
-                    hint = "Empty = no trips. You can paste a block copied from Excel."),
-      grid_input_ui(ns("distance"), "Distance (from row to column)", add_rows = FALSE,
-                    hint = "Empty = same distance as in the opposite direction."),
       numericInput(ns("trip_cost"), "Cost per trip per unit distance", ex$unit_cost, min = 0),
-      numericInput(ns("top"), "Number of largest cells to highlight", 3, min = 0, step = 1)
+      numericInput(ns("top"), "Largest cells to highlight", 3, min = 0, step = 1)),
+      set_card("Trips",
+      grid_input_ui(ns("trips"), "Number of trips (from row to column)", add_rows = FALSE,
+                    hint = "Empty = no trips. You can paste a block copied from Excel.")),
+      set_card("Distance",
+      grid_input_ui(ns("distance"), "Distance (from row to column)", add_rows = FALSE,
+                    hint = "Empty = same distance as in the opposite direction."))
     ),
-    mainPanel(
-      div(class = "result-title", "From-to chart"),
-      uiOutput(ns("summary")),
-      uiOutput(ns("kpis")),
+      stage(top = uiOutput(ns("summary")), kpis = uiOutput(ns("kpis"))),
       table_head("Cost matrix (trips x distance x unit cost)", excel_button(ns("download"))),
       uiOutput(ns("cost_table")),
       h4("Largest cells"),
       uiOutput(ns("top_table"))
-    )
   )
 }
 

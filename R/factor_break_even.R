@@ -59,37 +59,36 @@ factor_example <- function() {
 factor_break_even_ui <- function(id) {
   ns <- NS(id); ex <- factor_example()
   tabsetPanel(type = "pills",
-    tabPanel("Weighted factor rating", sidebarLayout(
-      sidebarPanel(
-        formula_box("Score of a site \\(= \\sum_k w_k\\, s_k\\), \\(\\quad \\sum_k w_k = 1\\)"),
+    tabPanel("Weighted factor rating", tool_page(cols = c(1, 2),
+      formula = "Score of a site \\(= \\sum_k w_k\\, s_k\\), \\(\\quad \\sum_k w_k = 1\\)",
+      settings = list(
+        set_card("Candidate sites", class = "set-stack",
         div(class = "data-actions", example_button(ns), clear_button(ns)),
-        textInput(ns("site_names"), "Candidate sites (comma separated)", paste(ex$sites, collapse = ", "), updateOn = "blur"),
+        textInput(ns("site_names"), "Names (comma separated)", paste(ex$sites, collapse = ", "), updateOn = "blur")),
+        set_card("Factors and scores",
         grid_input_ui(ns("scores"), "Factors, weights and the score of each site",
-                      hint = "The weights add up to 1 (or 100). Use the same scale for all scores, e.g. 0 - 100.")
+                      hint = "The weights add up to 1 (or 100). Use the same scale for all scores, e.g. 0 - 100."))
       ),
-      mainPanel(
-        div(class = "result-title", "Weighted factor rating"),
-        uiOutput(ns("rating_summary")), uiOutput(ns("rating_note")),
+        stage(top = tagList(uiOutput(ns("rating_summary")), uiOutput(ns("rating_note")))),
         h4("Ranking of the sites"), uiOutput(ns("rank_table")),
         table_head("Weighted scores (weight x score)", excel_button(ns("rating_download"))),
         uiOutput(ns("rating_table"))
-      ))),
-    tabPanel("Break-even analysis", sidebarLayout(
-      sidebarPanel(
-        formula_box(c("\\(TC_i = F_i + v_i\\, V\\)", "Crossover: \\(V = \\dfrac{F_2 - F_1}{v_1 - v_2}\\)")),
+      )),
+    tabPanel("Break-even analysis", tool_page(cols = c(2, 1),
+      formula = c("\\(TC_i = F_i + v_i\\, V\\)", "Crossover: \\(V = \\dfrac{F_2 - F_1}{v_1 - v_2}\\)"),
+      settings = list(
+        set_card("Costs",
         actionLink(ns("example_costs"), "Load example data", class = "template-link"),
-        grid_input_ui(ns("costs"), "Fixed and variable cost of each site"),
-        numericInput(ns("volume"), "Volume V (units)", ex$volume, min = 0)
+        grid_input_ui(ns("costs"), "Fixed and variable cost of each site")),
+        set_card("Volume",
+        numericInput(ns("volume"), "Volume V (units)", ex$volume, min = 0))
       ),
-      mainPanel(
-        div(class = "result-title", "Break-even analysis"),
-        uiOutput(ns("be_summary")),
-        plotOutput(ns("be_plot"), height = "360px"),
+        stage(top = uiOutput(ns("be_summary")), plot = plotOutput(ns("be_plot"), height = "360px")),
         h4("Total cost at the given volume"), uiOutput(ns("volume_table")),
         table_head("Cheapest site for each range of volumes", excel_button(ns("be_download"))),
         uiOutput(ns("range_table")),
         h4("Crossover volumes"), uiOutput(ns("cross_table"))
-      )))
+      ))
   )
 }
 
@@ -190,7 +189,7 @@ factor_break_even_server <- function(id) {
       r <- quiet(be)
       tagList(result_table(cross_table(r)), if (anyNA(r$cross$volume)) helpText("- = the two cost lines do not cross at a positive volume."))
     })
-    output$be_plot <- renderPlot({
+    output$be_plot <- renderPlot(on_stage({
       r <- quiet(be); n <- length(r$sites)
       cols <- many_colors(n)
       xmax <- 1.25 * max(r$V, r$cross$volume, 1, na.rm = TRUE)
@@ -207,7 +206,7 @@ factor_break_even_server <- function(id) {
       if (length(shown)) point_labels(r$cross$volume[shown], r$cross$cost[shown], num_text(r$cross$volume[shown], 0), size = 1.2, below = TRUE, taken = place)
       best <- which.min(r$cost); points(r$V, r$cost[best], pch = 21, bg = cols[best], col = app_colors$ink, cex = 1.6)
       plot_legend(short_name(r$sites), cols)
-    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
+    }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
     output$be_download <- download_excel("break_even", function() {
       r <- be()
       list(`At the volume` = volume_table(r), `Cheapest site` = range_table(r), Crossovers = cross_table(r))

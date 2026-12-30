@@ -2,7 +2,7 @@
 # Data Library
 # Load many files (or a whole folder) once; every Excel sheet and every
 # csv file becomes a "dataset" that any tab can pick from its
-# "Or choose from the data library" list. A file uploaded in any tab is
+# "Or from the library" list. A file uploaded in any tab is
 # added to the library too.
 # The library lives in session$userData (one per browser session); it is
 # not stored on the server after the page is closed.
@@ -98,25 +98,18 @@ data_library_ui <- function(id) {
   folder_input <- fileInput(ns("folder"), "Add a whole folder", multiple = TRUE)
   folder_input <- htmltools::tagQuery(folder_input)$find("input")$
     addAttrs(webkitdirectory = NA, directory = NA)$allTags()
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(c("Load your data once here.",
-                    "Every tab can then pick a dataset from its 'data library' list.")),
+  tool_page(cols = c(1.2, 1, 1),
+    formula = c("Load your data once here.",
+                "Every tab can then pick a dataset from its library list."),
+    settings = list(
+      set_card("Add data",
       fileInput(ns("files"), "Add files (.xlsx, .xls, .csv - you can select several)",
                 multiple = TRUE, accept = c(".xlsx", ".xls", ".csv")),
       folder_input,
       helpText("Every sheet of an Excel file becomes a separate dataset.",
-               "Other file types in a folder are skipped."),
-      hr(),
+               "Other file types in a folder are skipped.")),
+      set_card("Selected dataset",
       selectInput(ns("selected"), "Dataset", choices = NULL),
-      h4("Send to a method"),
-      selectInput(ns("target"), "Method",
-                  choices = list(Forecasting = as.list(library_targets[library_targets != "aggregate_data"]),
-                                 `Aggregate planning` = list(`Data and Costs` = "aggregate_data"))),
-      conditionalPanel("input.target != 'aggregate_data'", ns = ns,
-        selectInput(ns("send_column"), "Series (demand column)", choices = NULL)),
-      actionButton(ns("send"), "Send and open", icon = icon("arrow-right"), class = "btn-primary btn-sm send-btn"),
-      hr(),
       div(class = "data-actions",
           actionButton(ns("use_all"), "Use in every forecasting tab", icon = icon("share-nodes"),
                        class = "btn-sm btn-outline-primary"),
@@ -124,16 +117,20 @@ data_library_ui <- function(id) {
       div(class = "data-actions",
           actionLink(ns("clear"), "Remove all datasets"),
           actionLink(ns("restore"), "Restore the example datasets")),
-      helpText("Datasets whose name starts with 'Example' are built into the app.")
+      helpText("Datasets whose name starts with 'Example' are built into the app.")),
+      set_card("Send to a method",
+      selectInput(ns("target"), "Method",
+                  choices = list(Forecasting = as.list(library_targets[library_targets != "aggregate_data"]),
+                                 `Aggregate planning` = list(`Data and Costs` = "aggregate_data"))),
+      conditionalPanel("input.target != 'aggregate_data'", ns = ns,
+        selectInput(ns("send_column"), "Demand column", choices = NULL)),
+      actionButton(ns("send"), "Send and open", icon = icon("arrow-right"), class = "btn-primary btn-sm send-btn"))
     ),
-    mainPanel(
-      div(class = "result-title", "Data library"),
-      uiOutput(ns("kpis")),
+      stage(kpis = uiOutput(ns("kpis"))),
       h4("Datasets"),
       tableOutput(ns("list")),
       h4(textOutput(ns("preview_title"))),
       tableOutput(ns("preview"))
-    )
   )
 }
 

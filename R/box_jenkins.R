@@ -181,10 +181,7 @@ box_jenkins_ui <- function(id, type = "ARIMA") {
     ARIMA = c("\\(U_t = \\mu + \\sum_{i=1}^{p} \\phi_i U_{t-i} + \\epsilon_t - \\sum_{i=1}^{q} \\theta_i \\epsilon_{t-i}\\)",
               "\\(U_t = \\nabla^d D_t, \\quad \\nabla D_t = D_t - D_{t-1}\\)"))
 
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(formula_text),
-      series_input_ui(ns("data")),
+  forecast_page(ns, formula_text,
       if (has_d) numericInput(ns("d"), "d (number of differences)", value = 1,
                               min = 0, max = 2, step = 1),
       parameter_mode_ui(ns,
@@ -205,18 +202,13 @@ box_jenkins_ui <- function(id, type = "ARIMA") {
         criteria = c("AIC", "MAD", "MSE", "MAPE")
       ),
       checkboxInput(ns("mean"), if (has_d) "Include a constant (not used with d = 2)" else "Include a constant (mean)", value = TRUE),
-      horizon_ui(ns),
-      holdout_ui(ns)
-    ),
-    mainPanel(
-      forecast_results_ui(ns, extra = tagList(
+      extra = tagList(
         h4("Model identification: ACF and PACF"),
         plotOutput(ns("acf_plot"), height = if (has_d) "460px" else "260px"),
         h4("Parameter estimates"),
         fluidRow(column(7, tableOutput(ns("coef_table"))),
                  column(5, tableOutput(ns("model_table"))))
-      ))
-    )
+      )
   )
 }
 

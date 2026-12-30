@@ -64,7 +64,7 @@ winters_ui <- function(id) {
                      min = 0.01, max = 1, step = 0.05),
         numericInput(ns("beta"), "beta (trend)", value = 0.1,
                      min = 0.01, max = 1, step = 0.05),
-        numericInput(ns("gamma"), "gamma (seasonal factors)", value = 0.1,
+        numericInput(ns("gamma"), "gamma (season)", value = 0.1,
                      min = 0.01, max = 1, step = 0.05)
       ),
       auto = helpText("The search may take a few seconds.")

@@ -70,28 +70,25 @@ weiszfeld <- function(p, tol = 1e-4, max_iter = 200) {
 # ---------------------------------------------------------------------
 single_facility_ui <- function(id) {
   ns <- NS(id)
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(c("Rectilinear: \\(\\min \\sum_i w_i(|x-a_i| + |y-b_i|)\\)",
+  tool_page(cols = c(1.7, 1),
+    formula = c("Rectilinear: \\(\\min \\sum_i w_i(|x-a_i| + |y-b_i|)\\)",
                     "Euclidean: \\(\\min \\sum_i w_i\\sqrt{(x-a_i)^2+(y-b_i)^2}\\)",
-                    "\\(g_i = \\dfrac{w_i}{d_i}, \\; x = \\dfrac{\\sum a_i g_i}{\\sum g_i}, \\; y = \\dfrac{\\sum b_i g_i}{\\sum g_i}\\)")),
+                    "\\(g_i = \\dfrac{w_i}{d_i}, \\; x = \\dfrac{\\sum a_i g_i}{\\sum g_i}, \\; y = \\dfrac{\\sum b_i g_i}{\\sum g_i}\\)"),
+    settings = list(
+      set_card("Existing points",
       div(class = "data-actions", example_button(ns), clear_button(ns)),
-      points_grid_ui(ns),
+      points_grid_ui(ns)),
+      set_card("Euclidean search",
       numericInput(ns("tol"), "Stop when the point moves less than", 0.0001, min = 0, step = 0.0001),
-      numericInput(ns("max_iter"), "Largest number of iterations", 200, min = 1, step = 1)
+      numericInput(ns("max_iter"), "Largest number of iterations", 200, min = 1, step = 1))
     ),
-    mainPanel(
-      div(class = "result-title", "Single new facility"),
-      uiOutput(ns("summary")),
-      uiOutput(ns("kpis")),
-      plotOutput(ns("plot"), height = "380px"),
+      stage(top = uiOutput(ns("summary")), kpis = uiOutput(ns("kpis")), plot = plotOutput(ns("plot"), height = "380px")),
       table_head("Rectilinear: weighted median of the x coordinates", excel_button(ns("download"))),
       uiOutput(ns("x_table")),
       h4("Rectilinear: weighted median of the y coordinates"),
       uiOutput(ns("y_table")),
       h4("Euclidean: iterations from the gravity solution"),
       uiOutput(ns("path_table"))
-    )
   )
 }
 
@@ -130,7 +127,7 @@ single_facility_server <- function(id) {
           kpi_tile("Gravity start", paste0("x ", fmt_num(r$euc$path$x[1], 3), ", y ", fmt_num(r$euc$path$y[1], 3))),
           kpi_tile("Iterations", nrow(r$euc$path) - 1, if (r$euc$converged) "converged" else "not converged yet"))
     })
-    output$plot <- renderPlot({
+    output$plot <- renderPlot(on_stage({
       r <- quiet(result); draw_points(r$p)
       rect(r$mx$range[1], r$my$range[1], r$mx$range[2], r$my$range[2], col = adjustcolor(app_colors$series[3], 0.25), border = app_colors$series[3], lwd = 2)
       points(mean(r$mx$range), mean(r$my$range), pch = 22, cex = 1.7, bg = app_colors$series[3], col = app_colors$series[3])
@@ -140,7 +137,7 @@ single_facility_server <- function(id) {
       point_names(r$p, rbind(c(mean(r$mx$range), mean(r$my$range)), r$euc$z), c("", ""))
       plot_legend(c("Existing point (size = load)", "Rectilinear solution", "Euclidean solution and path"),
                   app_colors$series[c(1, 3, 2)], pch = c(16, 15, 4), lty = NA)
-    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
+    }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
     median_table <- function(m, axis) {
       setNames(m$table, c("Point", paste(axis, "coordinate"), "Weight", "Cumulative weight"))

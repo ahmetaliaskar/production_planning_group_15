@@ -28,30 +28,25 @@ epq_policy <- function(K, lambda, h, P) {
 # ---------------------------------------------------------------------
 epq_ui <- function(id) {
   ns <- NS(id)
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(c("\\(Q^* = \\sqrt{\\dfrac{2K\\lambda}{h'}}, \\quad h' = h\\left(1 - \\dfrac{\\lambda}{P}\\right)\\)",
-                    "\\(T_1 = \\dfrac{Q}{P}, \\quad T_2 = T - T_1\\)", "\\(H = Q\\left(1 - \\dfrac{\\lambda}{P}\\right)\\)")),
-      item_input_ui(ns("items")),
-      h4("Item"),
+  tool_page(cols = c(1, 2.3),
+    formula = c("\\(Q^* = \\sqrt{\\dfrac{2K\\lambda}{h'}}, \\quad h' = h\\left(1 - \\dfrac{\\lambda}{P}\\right)\\)",
+                    "\\(T_1 = \\dfrac{Q}{P}, \\quad T_2 = T - T_1\\)", "\\(H = Q\\left(1 - \\dfrac{\\lambda}{P}\\right)\\)"),
+    settings = list(
+      set_card("Item data", class = "set-stack", item_input_ui(ns("items"))),
+      set_card("Item", class = "set-item",
       number_with_unit(ns, "demand", "Demand \u03bb (units)", 2500, "year"),
       number_with_unit(ns, "prod_rate", "Production rate P (units)", 10000, "year"),
       numericInput(ns("order_cost"), "Setup cost K (per production run)", 50, min = 0),
       holding_ui(ns, h = 0.6, i = 30, c = 2),
-      work_days_ui(ns)
+      work_days_ui(ns))
     ),
-    mainPanel(
-      div(class = "result-title", "Production lot size (EPQ)"),
-      uiOutput(ns("summary")),
-      uiOutput(ns("kpis")),
-      plotOutput(ns("plot"), height = "340px"),
+      stage(top = uiOutput(ns("summary")), kpis = uiOutput(ns("kpis")), plot = plotOutput(ns("plot"), height = "340px")),
       h4("Results"),
       uiOutput(ns("result_table")),
       uiOutput(ns("rounding")),
       h4("Values used in the calculation (all per year)"),
       uiOutput(ns("converted")),
       uiOutput(ns("policy_block"))
-    )
   )
 }
 
@@ -92,7 +87,7 @@ epq_server <- function(id) {
           kpi_tile("Lot size Q", num_text(w$Q), "units per run"), kpi_tile("Maximum inventory H", num_text(w$H), "units"),
           kpi_tile("Runs per year", num_text(1 / w$T)), kpi_tile("Annual cost", num_text(w$total), "setup + holding"))
     })
-    output$plot <- renderPlot({
+    output$plot <- renderPlot(on_stage({
       r <- quiet(result); w <- r$whole; cycles <- 3
       unit <- plot_time_unit(cycles * w$T, r$wd); f <- per_year(unit, r$wd)
       top <- w$H * 1.3
@@ -109,9 +104,9 @@ epq_server <- function(id) {
       }
       abline(h = w$H, lty = 2, col = app_colors$series[2])
       text(cycles * w$T * f, w$H, paste("H =", num_text(w$H)), adj = c(1, -0.5), cex = 0.8, col = app_colors$ink_2)
-      plot_legend(c("Stock on hand", "Maximum inventory", "Production is running"), c(app_colors$series[1:2], "#14a37f55"),
+      plot_legend(c("Stock on hand", "Maximum inventory", "Production is running"), c(app_colors$series[1:2], adjustcolor(app_colors$band_test, 2.5)),
                   pch = c(NA, NA, 15), lty = c(1, 2, NA))
-    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
+    }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
     output$result_table <- renderUI({
       r <- quiet(result)

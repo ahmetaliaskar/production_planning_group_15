@@ -37,24 +37,19 @@ abc_summary <- function(t) {
 # ---------------------------------------------------------------------
 abc_analysis_ui <- function(id) {
   ns <- NS(id)
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(c("Annual $ volume = annual demand x unit cost", "Items are sorted by $ volume; the cumulative % gives the class.")),
-      item_input_ui(ns("items"), select = FALSE),
-      h4("Class limits (cumulative % of $ volume)"),
+  tool_page(cols = c(1.6, 1),
+    formula = c("Annual $ volume = annual demand x unit cost", "Items are sorted by $ volume; the cumulative % gives the class."),
+    settings = list(
+      set_card("Item data", class = "set-data", item_input_ui(ns("items"), select = FALSE)),
+      set_card("Class limits (cumulative % of $ volume)",
       numericInput(ns("limit_a"), "Class A up to (%)", 80, min = 1, max = 100),
-      numericInput(ns("limit_b"), "Class B up to (%)", 95, min = 1, max = 100)
+      numericInput(ns("limit_b"), "Class B up to (%)", 95, min = 1, max = 100))
     ),
-    mainPanel(
-      div(class = "result-title", "ABC analysis"),
-      uiOutput(ns("empty")),
-      uiOutput(ns("summary")),
-      plotOutput(ns("pareto"), height = "360px"),
+      stage(top = tagList(uiOutput(ns("empty")), uiOutput(ns("summary"))), plot = plotOutput(ns("pareto"), height = "360px")),
       h4("Classes"),
       uiOutput(ns("class_table")),
       table_head("Items", excel_button(ns("download")), csv_button(ns("download_csv"))),
       uiOutput(ns("item_table"))
-    )
   )
 }
 
@@ -92,7 +87,7 @@ abc_analysis_server <- function(id) {
       m <- matrix("", nrow(t), ncol(t)); m[, ncol(t)] <- paste0("class", t$Class)
       result_table(t, marks = m)
     })
-    output$pareto <- renderPlot({
+    output$pareto <- renderPlot(on_stage({
       t <- quiet(result)$t; r <- result(); n <- nrow(t)
       cols <- app_colors$series[c(A = 1, B = 2, C = 6)]; names(cols) <- c("A", "B", "C")
       top <- max(t$volume) * 1.18
@@ -107,7 +102,7 @@ abc_analysis_server <- function(id) {
       points(seq_len(n), t$cum * s, pch = 16, cex = if (n <= 40) 0.9 else 0.4, col = app_colors$series[3])
       axis(4, at = seq(0, 100, 20) * s, labels = paste0(seq(0, 100, 20), "%"), lwd = 0)
       plot_legend(c("Class A", "Class B", "Class C", "Cumulative %"), c(cols, app_colors$series[3]), pch = c(15, 15, 15, 16), lty = NA)
-    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
+    }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
     output$download <- download_excel("abc_analysis", function() list(Items = item_table(), Classes = abc_summary(result()$t)))
     output$download_csv <- download_csv("abc_analysis", item_table)
   })

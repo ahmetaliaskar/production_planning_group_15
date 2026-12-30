@@ -105,31 +105,27 @@ compare_methods_run <- function(d, N, criterion, h) {
 # ---------------------------------------------------------------------
 compare_methods_ui <- function(id) {
   ns <- NS(id)
-  sidebarLayout(
-    sidebarPanel(
-      formula_box(c("Every method is run with its best parameters.",
-                    "All methods are evaluated over the same periods.")),
-      series_input_ui(ns("data")),
-      numericInput(ns("N"), "Season length N (for the seasonal methods)",
+  tool_page(cols = c(1.75, 1.35, 0.62),
+    formula = c("Every method is run with its best parameters.",
+                "All methods are evaluated over the same periods."),
+    settings = list(
+      set_card("Data", class = "set-data", series_input_ui(ns("data"))),
+      set_card("Comparison",
+      numericInput(ns("N"), "Season length N",
                    value = 4, min = 2, step = 1),
       selectInput(ns("criterion"), "Compare by", choices = c("MAD", "MSE", "MAPE")),
-      horizon_ui(ns),
-      holdout_ui(ns),
       helpText("With hold-out periods the methods are ranked by their test error",
                "(fitted on the earlier periods only) - the fairest comparison."),
-      helpText("Running all methods may take a few seconds.")
+      helpText("Running all methods may take a few seconds.")),
+      set_card("Forecast", horizon_ui(ns), holdout_ui(ns))
     ),
-    mainPanel(
-      div(class = "result-title", "Comparison of the forecasting methods"),
-      uiOutput(ns("kpis")),
-      plotOutput(ns("bar_plot"), height = "340px"),
+      stage(kpis = uiOutput(ns("kpis")), plot = plotOutput(ns("bar_plot"), height = "340px")),
       div(class = "table-head", h4("All methods"),
           downloadButton(ns("download"), "Download Excel", class = "btn-sm btn-outline-secondary")),
       tableOutput(ns("table")),
       p(class = "result-note", textOutput(ns("note"), inline = TRUE)),
       h4("Best method: actual demand and forecasts"),
       plotOutput(ns("best_plot"), height = "320px")
-    )
   )
 }
 
@@ -214,11 +210,11 @@ compare_methods_server <- function(id) {
           kpi_tile("Its next-period forecast", fmt_num(tab[["Next forecast"]][1], decimals(demand()))))
     })
 
-    output$bar_plot <- renderPlot({
+    output$bar_plot <- renderPlot(on_stage({
       tab <- table(); k <- attr(tab, "key")
       tab <- tab[!is.na(tab[[k]]), ]
       plot_ranking(tab$Method, tab[[k]], paste(k, "by method (lower is better)"), decimals(tab[[k]]))
-    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
+    }), bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
     output$table <- renderTable({
       tab <- table()
