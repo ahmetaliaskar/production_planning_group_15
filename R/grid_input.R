@@ -74,7 +74,7 @@ grid_input_server <- function(id, value, row_labels = NULL, diagonal = TRUE) {
 # A data frame as the text matrix of an editable table.
 as_grid <- function(df) {
   m <- vapply(df, function(x) {
-    x <- if (is.numeric(x)) format(x, trim = TRUE, scientific = FALSE, digits = 12, drop0trailing = TRUE) else as.character(x)
+    x <- if (is.numeric(x)) format(x, trim = TRUE, scientific = FALSE, digits = 12, drop0trailing = TRUE) else as_text(x)
     ifelse(is.na(x) | x == "NA", "", x)
   }, character(nrow(df)))
   matrix(m, nrow = nrow(df), dimnames = list(NULL, names(df)))
@@ -154,6 +154,7 @@ drop_empty_rows <- function(m) m[rowSums(m != "") > 0, , drop = FALSE]
 # M:     TRUE = the letter M is accepted ("not allowed") and becomes Inf.
 grid_numbers <- function(m, what, rows = paste("row", seq_len(nrow(m))), blank = NULL, min = 0, M = FALSE) {
   x <- matrix(as_number(as.vector(m)), nrow(m), ncol(m), dimnames = list(NULL, colnames(m)))
+  unclear <- matrix(is.na(decimal_sign(as.vector(m))) & number_form(",", "[.]", as.vector(m))$unclear, nrow(m), ncol(m))
   if (M) x[toupper(m) == "M"] <- Inf
   if (!is.null(blank)) x[m == ""] <- blank
   first <- function(bad) { w <- which(bad, arr.ind = TRUE)[1, ]; paste0(what, " - ", rows[w[1]], ", ", colnames(m)[w[2]]) }
@@ -161,14 +162,19 @@ grid_numbers <- function(m, what, rows = paste("row", seq_len(nrow(m))), blank =
   if (any(empty)) validate(paste0(first(empty), ": the value is missing."))
   text <- m != "" & is.na(x)
   if (any(text)) validate(paste0(first(text), ": '", m[text][1], "' is not a number."))
+  if (any(unclear)) validate(paste0(first(unclear), ": '", m[unclear][1], "' can mean ", sub(",", "", m[unclear][1]), " or ",
+                                    sub(",", ".", m[unclear][1]), ". Type it in one of these two ways."))
+  high <- is.finite(x) & abs(x) > largest_number
+  if (any(high)) validate(paste0(first(high), ": the number is too large."))
   low <- !is.na(x) & x < min
   if (any(low)) validate(paste0(first(low), ": the value cannot be ", if (min == 0) "negative." else paste0("below ", min, ".")))
   x
 }
 
-# One numeric box: missing, negative or zero values give a warning.
+# One numeric box: missing, negative, zero or far too large values give a warning.
 check_number <- function(x, label, zero_ok = FALSE) {
   if (is.null(x) || length(x) != 1 || is.na(x)) validate(paste0(label, " is missing."))
+  if (abs(x) > largest_number) validate(paste0(label, " is too large."))
   if (x < 0) validate(paste0(label, " cannot be negative."))
   if (x == 0 && !zero_ok) validate(paste0(label, " must be larger than 0."))
   x
@@ -178,7 +184,7 @@ check_number <- function(x, label, zero_ok = FALSE) {
 parse_names <- function(text, what, at_least = 1) {
   x <- trimws(strsplit(if (is.null(text)) "" else text, ",")[[1]])
   x <- x[x != ""]
-  validate(need(length(x) >= at_least, paste0("Enter at least ", at_least, " ", what, ", separated by commas.")),
+  validate(need(length(x) >= at_least, paste0("Enter ", if (at_least > 1) paste("at least", at_least) else "the", " ", what, ", separated by commas.")),
            need(!anyDuplicated(x), paste0("Two ", what, " have the same name.")))
   x
 }
@@ -190,7 +196,25 @@ check_row_names <- function(x, what) {
   x
 }
 
-ceil_units <- function(x) ceiling(x - 1e-9)     # whole units, rounded up
+# Whole units, rounded up. 100.0000000001 is 100: the last digits come from the calculation.
+ceil_units <- function(x) ceiling(x - pmax(1e-9, 1e-12 * abs(x)))
+
+# Smallest / largest values and ranks; two values that differ only in the last digits of
+# the calculation are equal.
+is_lowest <- function(v) v <= min(v) + 1e-12 * abs(min(v))
+rank_lowest <- function(v) vapply(v, function(x) 1 + sum(v < x - 1e-12 * abs(x)), numeric(1))
+
+# Runs action(value) only when the value is really different from the last one. A reactive
+# also counts as changed when it is calculated again with the same result (e.g. the demand
+# after another cost was typed); then the numbers typed by the user must stay.
+on_change <- function(value, action) {
+  last <- reactiveVal(NULL)
+  observe({
+    v <- tryCatch(value(), error = function(e) NULL)
+    if (!is.null(v)) last(v)
+  })
+  observeEvent(last(), action(last()))
+}
 
 
 # ---------------------------------------------------------------------
@@ -201,13 +225,18 @@ ceil_units <- function(x) ceiling(x - 1e-9)     # whole units, rounded up
 # css classes, one per cell ("" = none): hl, best, zero, cover, star, total.
 result_table <- function(df, digits = 2, marks = NULL) {
   numeric_col <- vapply(df, is.numeric, logical(1))
-  text <- lapply(df, function(x) if (is.numeric(x)) fmt_num(x, digits) else ifelse(is.na(x), "", as.character(x)))
-  cls <- function(i, j) paste(if (numeric_col[j]) "num", if (!is.null(marks) && nzchar(marks[i, j])) paste0("m-", strsplit(marks[i, j], " ")[[1]], collapse = " "))
+  # the cells are written column by column, because a list of thousands of items has many of them
+  cells <- lapply(seq_along(df), function(j) {
+    x <- df[[j]]
+    text <- if (numeric_col[j]) num_text(x, digits) else htmltools::htmlEscape(ifelse(is.na(x), "", as.character(x)))
+    mark <- if (is.null(marks)) "" else gsub("([^ ]+)", "m-\\1", marks[, j])
+    paste0("<td class=\"", trimws(paste(if (numeric_col[j]) "num" else "", mark)), "\">", text, "</td>")
+  })
+  rows <- if (nrow(df) > 0) paste0("<tr>", do.call(paste0, cells), "</tr>", collapse = "\n")
   div(class = "shiny-table-output",
       tags$table(class = "table shiny-table result-table",
         tags$thead(tags$tr(lapply(seq_along(df), function(j) tags$th(class = if (numeric_col[j]) "num", names(df)[j])))),
-        tags$tbody(lapply(seq_len(nrow(df)), function(i)
-          tags$tr(lapply(seq_along(df), function(j) tags$td(class = cls(i, j), text[[j]][i])))))))
+        tags$tbody(HTML(rows))))
 }
 
 # css class for whole rows, for result_table(marks = ...)
@@ -215,15 +244,21 @@ mark_rows <- function(df, rows, class = "best") {
   m <- matrix("", nrow(df), ncol(df)); m[rows, ] <- class; m
 }
 
+# The warning at the top of the results. The outputs below it stop with the same
+# message; the style sheet hides them, so the message is shown once.
+warning_box <- function(e) {
+  if (!nzchar(conditionMessage(e))) return(NULL)
+  text <- if (inherits(e, "validation")) conditionMessage(e)
+          else "This cannot be calculated for this data. Please check the numbers and the settings."
+  div(class = "input-warning", role = "alert", icon("triangle-exclamation"), span(text))
+}
+
 # Top of the results: the one-sentence summary, or the warning if an input is wrong.
 # The other outputs use quiet(result) and stay empty while there is a warning.
 render_summary <- function(result, sentence) {
   renderUI({
     r <- tryCatch(result(), error = function(e) e)
-    if (inherits(r, "error")) {
-      if (!nzchar(conditionMessage(r))) return(NULL)
-      return(div(class = "input-warning", role = "alert", icon("triangle-exclamation"), span(conditionMessage(r))))
-    }
+    if (inherits(r, "error")) return(warning_box(r))
     div(class = "policy-sentence", sentence(r))
   })
 }
@@ -252,11 +287,55 @@ clear_button <- function(ns) actionLink(ns("clear"), "Clear the table", class = 
 # Map used by the location and layout pages: equal scale on both axes.
 # top: extra room for a legend, as a share of the height.
 map_frame <- function(x, y, xlab = "x", ylab = "y", main = "", top = 0) {
-  pad <- function(v) { r <- range(v); d <- max(diff(range(x)), diff(range(y)), 1) * 0.12; r + c(-d, d) }
+  d <- max(diff(range(x)), diff(range(y)))
+  if (d <= 1e-9 * max(abs(c(x, y)))) d <- max(1, 0.01 * abs(c(x, y)))        # all points at one place
+  pad <- function(v) range(v) + c(-0.12, 0.12) * d
   plot_setup()
-  plot(NA, xlim = pad(x), ylim = pad(y) + c(0, top * diff(pad(y))), xlab = xlab, ylab = ylab, axes = FALSE, asp = 1)
-  if (nzchar(main)) title(main = main, adj = 0, line = 1.6)
+  plot(NA, xlim = pad(x), ylim = pad(y) + c(0, top * diff(pad(y))), xlab = "", ylab = "", axes = FALSE, asp = 1)
+  plot_xlab(xlab)
+  if (nzchar(main)) plot_title(main)
   u <- par("usr")
-  abline(h = pretty(u[3:4]), v = pretty(u[1:2]), col = app_colors$grid, lwd = 0.8)
-  axis(1, lwd = 0); axis(2, lwd = 0)
+  ticks <- function(from, to) { at <- pretty(c(from, to)); at[at >= from & at <= to] }
+  h <- ticks(u[1], u[2]); v <- ticks(u[3], u[4])
+  abline(h = v, v = h, col = app_colors$grid, lwd = 0.8)
+  bottom_axis(h, axis_numbers(h), ticks = FALSE)
+  axis(2, at = v, labels = axis_numbers(v), lwd = 0)
+  plot_ylab(ylab, axis_numbers(v))
+}
+
+# Names next to the points of a chart. Each name takes the first free place around its
+# point (above, below, right, left, then the corners), so that it covers no other name and
+# no other point; if there is no place for a long name, it is cut. A name without a free
+# place is left out: the tables show all of them.
+# size: cex of the points; a point with the label "" only keeps its place free.
+# taken: places of other texts in inches (left, right, bottom, top).
+point_labels <- function(x, y, labels, size = 1, cex = 0.75, font = 1, col = app_colors$ink_2, below = FALSE, taken = NULL) {
+  n <- length(x); labels <- as.character(labels)
+  if (!any(nzchar(labels))) return(invisible(NULL))
+  size <- rep_len(size, n); cex <- rep_len(cex, n); font <- rep_len(font, n); col <- rep_len(col, n)
+  px <- grconvertX(x, "user", "inches"); py <- grconvertY(y, "user", "inches")
+  r <- 0.19 * par("cin")[2] * size                                           # radius of a round point
+  used <- rbind(cbind(px - r, px + r, py - r, py + r), taken)                # left, right, bottom, top
+  u <- par("usr"); page <- c(grconvertX(u[1:2], "user", "inches"), grconvertY(u[3:4], "user", "inches"))
+  covered <- function(b, other) sum(pmax(0, pmin(b[2], other[, 2]) - pmax(b[1], other[, 1])) * pmax(0, pmin(b[4], other[, 4]) - pmax(b[3], other[, 3])))
+  side <- rbind(c(0, 1), c(0, -1), c(1, 0), c(-1, 0), c(1, 1), c(-1, 1), c(1, -1), c(-1, -1))
+  if (below) side[1:2, ] <- side[2:1, ]
+  free_place <- function(i, label) {
+    w <- strwidth(label, "inches", cex[i], font[i]) / 2; h <- 1.2 * strheight(label, "inches", cex[i], font[i]) / 2
+    for (k in seq_len(nrow(side))) {
+      gap <- if (all(side[k, ] != 0)) 0.7 * r[i] + 0.02 else r[i] + 0.035
+      cx <- px[i] + side[k, 1] * (gap + w); cy <- py[i] + side[k, 2] * (gap + h)
+      b <- c(cx - w, cx + w, cy - h, cy + h)
+      inside <- b[1] >= page[1] - 0.02 && b[2] <= page[2] + 0.02 && b[3] >= page[3] - 0.02 && b[4] <= page[4] + 0.02
+      if (inside && covered(b, used[-i, , drop = FALSE]) < 0.01 * 4 * w * h) return(b)
+    }
+    NULL
+  }
+  for (i in which(nzchar(labels))) for (label in unique(c(labels[i], short_name(labels[i], 12)))) {
+    b <- free_place(i, label)
+    if (is.null(b)) next
+    text(grconvertX(mean(b[1:2]), "inches", "user"), grconvertY(mean(b[3:4]), "inches", "user"), label, cex = cex[i], font = font[i], col = col[i], xpd = TRUE)
+    used <- rbind(used, b)
+    break
+  }
 }

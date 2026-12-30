@@ -37,11 +37,18 @@ candidates_example <- function() as_grid(data.frame(Site = c("Site 1", "Site 2",
 
 points_grid_ui <- function(ns) grid_input_ui(ns("points"), "Existing points and their loads", hint = "You can paste a block copied from Excel.")
 
-# Existing points on a map; the size of a circle shows the load.
+# Existing points on a map; the size of a circle shows the load. The names are written
+# after everything else is drawn (point_names), so that they can avoid the other marks.
+point_size <- function(p) 1.2 + 2.6 * sqrt(p$w / max(p$w))
 draw_points <- function(p, extra_x = NULL, extra_y = NULL) {
   map_frame(c(p$a, extra_x), c(p$b, extra_y), top = 0.18)
-  points(p$a, p$b, pch = 21, cex = 1.2 + 2.6 * sqrt(p$w / max(p$w)), bg = adjustcolor(app_colors$series[1], 0.35), col = app_colors$series[1])
-  text(p$a, p$b, p$name, pos = 3, offset = 1, cex = 0.75, col = app_colors$ink_2, xpd = TRUE)
+  points(p$a, p$b, pch = 21, cex = point_size(p), bg = adjustcolor(app_colors$series[1], 0.35), col = app_colors$series[1])
+}
+# extra: matrix with the x and y of the other marks, names: their names ("" = none).
+point_names <- function(p, extra, names) {
+  n <- nrow(p); k <- nrow(extra)
+  point_labels(c(extra[, 1], p$a), c(extra[, 2], p$b), c(short_name(names), short_name(p$name)), size = c(rep(2, k), point_size(p)),
+               cex = rep(c(0.8, 0.75), c(k, n)), font = rep(2:1, c(k, n)), col = rep(c(app_colors$series[3], app_colors$ink_2), c(k, n)))
 }
 
 
@@ -98,29 +105,29 @@ load_distance_server <- function(id) {
     })
 
     output$summary <- render_summary(result, function(r) {
-      best <- r$sites[r$ld <= min(r$ld) + 1e-9]
-      paste0(paste(best, collapse = " or "), " has the lowest load-distance score, ", fmt_num(min(r$ld)), " (", r$metric,
+      best <- r$sites[is_lowest(r$ld)]
+      paste0(paste(best, collapse = " or "), " has the lowest load-distance score, ", num_text(min(r$ld)), " (", r$metric,
              " distance); the centre of gravity is at (", fmt_num(r$cog[1], 3), ", ", fmt_num(r$cog[2], 3), ").")
     })
     output$kpis <- renderUI({
       r <- quiet(result)
       div(class = "kpi-row",
-          kpi_tile("Best site", r$sites[which.min(r$ld)]), kpi_tile("Lowest score", fmt_num(min(r$ld))),
+          kpi_tile("Best site", paste(r$sites[is_lowest(r$ld)], collapse = " or ")), kpi_tile("Lowest score", num_text(min(r$ld))),
           kpi_tile("Centre of gravity x", fmt_num(r$cog[1], 3)), kpi_tile("Centre of gravity y", fmt_num(r$cog[2], 3)))
     })
     output$plot <- renderPlot({
-      r <- quiet(result); best <- r$ld <= min(r$ld) + 1e-9
+      r <- quiet(result); best <- is_lowest(r$ld)
       draw_points(r$p, r$s[, 1], r$s[, 2])
       points(r$s, pch = 22, cex = 1.7, bg = ifelse(best, app_colors$series[3], "#ffffff"), col = app_colors$series[3], lwd = 1.6)
-      text(r$s, r$sites, pos = 1, offset = 0.7, cex = 0.8, font = 2, col = app_colors$series[3], xpd = TRUE)
       points(r$cog[1], r$cog[2], pch = 4, cex = 1.7, lwd = 3, col = app_colors$series[2])
+      point_names(r$p, rbind(r$s, r$cog), c(r$sites, ""))
       plot_legend(c("Existing point (size = load)", "Candidate (filled = best)", "Centre of gravity"),
-                  app_colors$series[c(1, 3, 2)], pch = c(16, 15, 4), lty = NA, ncol = 3)
-    }, bg = app_colors$plot_bg, res = 96)
+                  app_colors$series[c(1, 3, 2)], pch = c(16, 15, 4), lty = NA)
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
     score_table <- function(r) {
       o <- order(r$ld)
-      data.frame(Rank = rank(round(r$ld, 9), ties.method = "min")[o], Site = r$sites[o], x = r$s[o, 1], y = r$s[o, 2],
+      data.frame(Rank = rank_lowest(r$ld)[o], Site = r$sites[o], x = r$s[o, 1], y = r$s[o, 2],
                  "Load-distance score" = r$ld[o], check.names = FALSE)
     }
     detail_table <- function(r) {

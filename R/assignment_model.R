@@ -55,12 +55,15 @@ hungarian_solve <- function(C) {
   n <- nrow(C); steps <- list()
   add <- function(title, X, rows = logical(n), cols = logical(n), col_of = integer(n))
     steps[[length(steps) + 1]] <<- list(title = title, X = X, rows = rows, cols = cols, col_of = col_of)
-  tidy <- function(X) { X[abs(X) < 1e-9 * max(1, abs(C[is.finite(C)]))] <- 0; X }
-
   if (any(apply(C, 1, min) == Inf) || any(apply(C, 2, min) == Inf)) return(NULL)
-  X <- C - apply(C, 1, min)
+  row_min <- apply(C, 1, min); X <- C - row_min
   add("Step 1: subtract the smallest number of each row", X)
-  X <- tidy(sweep(X, 2, apply(X, 2, min)))
+  col_min <- apply(X, 2, min)
+  # Round-off such as 0.3 - 0.1 - 0.2 = 3e-17 becomes 0. It is judged for every cell from the
+  # numbers used in that cell, so one very large cost does not hide the other differences.
+  used <- outer(abs(row_min), abs(col_min), "+")
+  tidy <- function(X) { X[abs(X) < 1e-13 * (abs(C) + used)] <- 0; X }
+  X <- tidy(sweep(X, 2, col_min))
   add("Step 2: subtract the smallest number of each column", X)
   round_no <- 1
   repeat {
@@ -71,11 +74,12 @@ hungarian_solve <- function(C) {
     theta <- min(X[!l$rows, !l$cols])
     if (!is.finite(theta)) return(NULL)
     add(paste0("Step 3, round ", round_no, ": ", sum(l$rows) + sum(l$cols), " lines cover all zeros, but ", n,
-               " are needed; smallest uncovered number = ", fmt_num(theta)), X, l$rows, l$cols)
+               " are needed; smallest uncovered number = ", num_text(theta)), X, l$rows, l$cols)
     X[!l$rows, !l$cols] <- X[!l$rows, !l$cols] - theta
     X[l$rows, l$cols] <- X[l$rows, l$cols] + theta
+    used <- used + theta
     X <- tidy(X)
-    add(paste0("Step 4, round ", round_no, ": subtract ", fmt_num(theta), " from the uncovered numbers, add it where lines cross"), X)
+    add(paste0("Step 4, round ", round_no, ": subtract ", num_text(theta), " from the uncovered numbers, add it where lines cross"), X)
     round_no <- round_no + 1
   }
   add("Optimal: one zero is chosen in every row and column", X, col_of = col_of)
@@ -166,12 +170,12 @@ assignment_model_server <- function(id) {
     real <- function(r) r$table[seq_len(nrow(r$table) - r$dummies), ]
     output$summary <- render_summary(result, function(r) {
       t <- real(r)
-      paste0("Assign ", paste0(t$Machine, " to ", t$Location, collapse = ", "), "; the total cost is ", fmt_num(r$sol$cost), ".")
+      paste0("Assign ", paste0(t$Machine, " to ", t$Location, collapse = ", "), "; the total cost is ", num_text(r$sol$cost), ".")
     })
     output$kpis <- renderUI({
       r <- quiet(result)
       div(class = "kpi-row",
-          kpi_tile("Total cost", fmt_num(r$sol$cost), "minimum"),
+          kpi_tile("Total cost", num_text(r$sol$cost), "minimum"),
           kpi_tile("Machines", nrow(real(r))), kpi_tile("Locations", length(r$loc)),
           kpi_tile("Dummy machines", r$dummies, "added by the app"))
     })
@@ -184,7 +188,7 @@ assignment_model_server <- function(id) {
 
     # numbers as text; Inf is shown as M
     show_matrix <- function(X, rows) {
-      txt <- matrix(ifelse(is.infinite(X), "M", fmt_num(X)), nrow(X), dimnames = list(NULL, colnames(X)))
+      txt <- matrix(ifelse(is.infinite(X), "M", vapply(X, num_text, "")), nrow(X), dimnames = list(NULL, colnames(X)))
       data.frame(Machine = rows, txt, check.names = FALSE)
     }
     output$matrix <- renderUI({

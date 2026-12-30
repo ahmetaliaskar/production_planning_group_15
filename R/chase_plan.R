@@ -20,7 +20,7 @@ chase_plan_workers <- function(ap, round_up = FALSE) {
   W <- numeric(length(ap$Dnet)); inv <- 0
   for (t in seq_along(W)) {
     W[t] <- max(0, ap$Dnet[t] - inv) / per_worker[t]
-    if (round_up) W[t] <- ceiling(W[t] - 1e-9)
+    if (round_up) W[t] <- whole_workers(W[t], per_worker[t])
     inv <- inv + per_worker[t] * W[t] - ap$Dnet[t]
   }
   W

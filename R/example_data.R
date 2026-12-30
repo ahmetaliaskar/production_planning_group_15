@@ -121,6 +121,8 @@ example_aggregate_scenarios <- function() {
   costs <- function(hire, fire, hold, reg = 0, ot = 0, idle = 0, sub = 0)
     list(hire = hire, fire = fire, hold = hold, reg = reg, ot = ot, idle = idle, sub = sub)
   no_lp_extras <- list(allow_ot = FALSE, ot_limit = 0, allow_idle = TRUE, allow_sub = FALSE, sub_limit = 0)
+  # Densepack has no idle time cost, so the LP may not use idle time (textbook total 379,292)
+  no_idle <- modifyList(no_lp_extras, list(allow_idle = FALSE))
   no_transport_extras <- list(W = NULL, ot_pct = 0, sub_cap = 0)
   peak <- c(2000, 1900, 2100, 2300, 2700, 3300, 3900, 3600, 2800, 2300, 2100, 2400)
 
@@ -132,7 +134,7 @@ example_aggregate_scenarios <- function() {
       data = example_aggregate_data(),
       costs = costs(hire = 500, fire = 1000, hold = 80),
       W0 = 300, I0 = 500, IT = 600, K = 0.14653, k_past = c(units = 245, workers = 76, days = 22),
-      lp = no_lp_extras, transport = list(W = NULL, ot_pct = 0, sub_cap = 0)),
+      lp = no_idle, transport = list(W = NULL, ot_pct = 0, sub_cap = 0)),
     chase = list(
       label = "Chase plan example: fresh food, storage is expensive",
       why = paste("A fresh product cannot wait in stock (holding 25 per unit per month), while",
@@ -195,8 +197,8 @@ ap_example_signal <- function(session) {
 ap_example_box <- function(ns, key) {
   sc <- example_aggregate_scenarios()[[key]]
   div(class = "method-example",
-      actionButton(ns("example"), "Load this method's example", icon = icon("table"),
-                   class = "btn-sm btn-outline-primary example-btn"),
+      div(actionButton(ns("example"), "Load this method's example", icon = icon("table"),
+                       class = "btn-sm btn-outline-primary example-btn")),
       helpText(strong(sc$label), br(), sc$why,
                "It replaces the data and costs in 'Data and Costs'."))
 }

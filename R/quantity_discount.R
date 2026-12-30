@@ -69,6 +69,7 @@ quantity_discount_ui <- function(id) {
       plotOutput(ns("plot"), height = "380px"),
       table_head("Comparison of the prices", excel_button(ns("download"))),
       uiOutput(ns("price_table")),
+      uiOutput(ns("rounding")),
       p(class = "result-note", "EOQ above its range: the range is skipped (no candidate), because ordering more at the next lower price is cheaper.")
     )
   )
@@ -109,32 +110,40 @@ quantity_discount_server <- function(id) {
     })
 
     output$summary <- render_summary(result, function(r)
-      order_sentence(r$row$Q, r$rp, r$T, r$wd, price = paste0(" at a unit price of ", fmt_num(r$row$paid_price, 4))))
+      order_sentence(r$row$Q, r$rp, r$T, r$wd, price = paste0(" at a unit price of ", num_text(r$row$paid_price, 4))))
     output$kpis <- renderUI({
       r <- quiet(result)
       div(class = "kpi-row",
-          kpi_tile("Best order quantity", fmt_num(r$row$Q), paste("unit price", fmt_num(r$row$paid_price, 4))),
-          kpi_tile("Reorder point R", fmt_num(r$rp$R), paste0("units on hand", if (r$rp$on_way > 0) paste0(", ", r$rp$on_way, " on the way"))),
-          kpi_tile("Orders per year", fmt_num(1 / r$T)),
-          kpi_tile("Annual cost", fmt_num(r$row$total), "purchase + ordering + holding"))
+          kpi_tile("Best order quantity", num_text(r$row$Q), paste("unit price", num_text(r$row$paid_price, 4))),
+          kpi_tile("Reorder point R", num_text(r$rp$R), paste0("units on hand", if (r$rp$on_way > 0) paste0(", ", num_text(r$rp$on_way), " on the way"))),
+          kpi_tile("Orders per year", num_text(1 / r$T)),
+          kpi_tile("Annual cost", num_text(r$row$total), "purchase + ordering + holding"))
     })
 
     price_table <- function(r) {
       t <- r$table; n <- nrow(t)
       rounded <- !is.na(t$Q) & t$paid_price < t$price
-      decision <- ifelse(rounded, paste("rounded up, price paid:", fmt_num(t$paid_price, 4)), ifelse(t$eoq >= t$to, "skipped: the next price is cheaper", ""))
+      decision <- ifelse(rounded, paste("rounded up, price paid:", num_text(t$paid_price, 4)), ifelse(t$eoq >= t$to, "skipped: the next price is cheaper", ""))
       decision[r$best] <- if (rounded[r$best]) paste0("best (", decision[r$best], ")") else "best"
-      data.frame("Quantity range" = ifelse(is.finite(t$to), paste0(fmt_num(t$from), " to under ", fmt_num(t$to)), paste(fmt_num(t$from), "and above")),
-                 "Unit price" = t$price, "h" = round(t$h, 4), EOQ = round(t$eoq, 2),
+      data.frame("Quantity range" = ifelse(is.finite(t$to), paste0(num_text(t$from), " to under ", num_text(t$to)), paste(num_text(t$from), "and above")),
+                 "Unit price" = t$price, "h" = round_small(t$h, 4), EOQ = round_small(t$eoq, 2),
                  "Realizable" = ifelse(t$realizable, "yes", ifelse(t$eoq < t$from, "no - below the range", "no - above the range")),
-                 "Candidate Q" = t$Q, "Total annual cost" = round(t$total, 2), "Purchase cost" = round(t$purchase, 2), "Ordering cost" = round(t$ordering, 2), "Holding cost" = round(t$holding, 2),
+                 "Candidate Q" = t$Q, "Total annual cost" = round_small(t$total, 2), "Purchase cost" = round_small(t$purchase, 2), "Ordering cost" = round_small(t$ordering, 2), "Holding cost" = round_small(t$holding, 2),
                  Decision = decision, check.names = FALSE)
     }
     output$price_table <- renderUI({ r <- quiet(result); t <- price_table(r); result_table(t, 4, marks = mark_rows(t, r$best)) })
+    output$rounding <- renderUI({
+      r <- quiet(result); t <- r$table; low <- floor(t$eoq)
+      cost <- r$lambda * t$price + r$K * r$lambda / low + t$h * low / 2           # the EOQs rounded down
+      j <- which(t$realizable & low >= pmax(1, t$from)); j <- j[which.min(cost[j])]
+      p(class = "result-note", "Every candidate Q is rounded up to whole units.",
+        if (length(j) == 1 && cost[j] < r$row$total && num_text(cost[j]) != num_text(r$row$total))
+          paste0(" Rounding down to ", units_text(low[j]), " would cost ", num_text(cost[j]), " instead of ", num_text(r$row$total), "."))
+    })
 
     output$plot <- renderPlot({
       r <- quiet(result); t <- r$table; n <- nrow(t)
-      cols <- app_colors$series[(seq_len(n) - 1) %% 8 + 1]
+      cols <- many_colors(n)
       xmax <- 1.35 * max(t$from, t$Q, min(t$eoq), na.rm = TRUE)
       G <- function(j, Q) r$lambda * t$price[j] + r$K * r$lambda / Q + t$h[j] * Q / 2
       q <- seq(xmax / 400, xmax, length.out = 400)
@@ -154,10 +163,10 @@ quantity_discount_server <- function(id) {
       }
       points(t$Q, t$total, pch = 21, bg = "#ffffff", col = cols, cex = 1.3, lwd = 2)
       points(t$Q[r$best], t$total[r$best], pch = 21, bg = app_colors$series[2], col = app_colors$ink, cex = 1.9)
-      text(t$Q[r$best], t$total[r$best], paste("best: Q =", fmt_num(t$Q[r$best])), pos = 1, offset = 0.8, cex = 0.82, font = 2, col = app_colors$ink)
       par(op)
-      plot_legend(paste("Price", fmt_num(t$price, 4)), cols, ncol = min(n, 4))
-    }, bg = app_colors$plot_bg, res = 96)
+      text_inside(t$Q[r$best], t$total[r$best], paste("best: Q =", num_text(t$Q[r$best])), cex = 0.82, pos = 1, offset = 0.8, font = 2, col = app_colors$ink)
+      plot_legend(paste("Price", num_text(t$price, 4)), cols)
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
     output$download <- download_excel("quantity_discount", function() list(Prices = price_table(result())))
   })
 }

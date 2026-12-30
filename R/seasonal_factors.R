@@ -19,6 +19,7 @@ seasonal_factors_run <- function(d, N) {
   n_cycles <- floor(length(d) / N)
   used <- d[1:(n_cycles * N)]                 # only complete seasons
   mean_d <- mean(used)
+  validate(need(mean_d > 0, "The mean demand must be larger than 0: the seasonal factors are ratios to the mean."))
   ratio <- used / mean_d
   pos <- season_position(seq_along(used), N)
   factors <- tapply(ratio, pos, mean)
@@ -49,15 +50,12 @@ seasonal_factors_server <- function(id) {
   moduleServer(id, function(input, output, session) {
     demand <- series_input_server("data", example_column = "Seasonal (no trend)")
     # season length N from the period names / dates (monthly -> 12, quarterly -> 4, ...)
-    observeEvent(demand(), auto_season_length(session, demand(), input$N))
+    auto_season_observe(input, session, demand)
 
     # The whole calculation for data d and horizon h (also used for the hold-out test)
     compute <- function(d, h) {
       n <- length(d)
-      req(input$N)
-      N <- as.integer(input$N)
-      validate(need(N >= 2 && n >= N,
-                    "The data must contain at least one complete season."))
+      N <- season_length(input, n, seasons = 1)
       r <- seasonal_factors_run(d, N)
       pos <- season_position(1:n, N)
       fpos <- season_position((n + 1):(n + h), N)

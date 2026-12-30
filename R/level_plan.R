@@ -16,6 +16,7 @@
 # ---------------------------------------------------------------------
 level_plan_ratios <- function(ap) cumsum(ap$Dnet) / cumsum(ap$K * ap$days)
 level_plan_workers <- function(ap) max(0, level_plan_ratios(ap))
+level_plan_whole <- function(ap) whole_workers(level_plan_workers(ap), sum(ap$K * ap$days))
 
 
 # ---------------------------------------------------------------------
@@ -40,7 +41,7 @@ level_plan_server <- function(id, ap) {
       a <- ap_require(ap)
       W <- level_plan_workers(a)
       r <- ap_with_rounding(ap_build_plan(a, W),
-                            function() ap_build_plan(a, ceiling(W - 1e-9)))
+                            function() ap_build_plan(a, level_plan_whole(a)))
       r$title <- paste0("Constant-workforce (level) plan, W = ", round(W, 3))
       r
     })

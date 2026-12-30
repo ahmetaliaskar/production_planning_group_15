@@ -200,16 +200,17 @@ transportation_plan_server <- function(id, ap) {
                 else list(W = sc$transport$W, D = as.numeric(sc$data$Demand), K = sc$K))
       # W of the example, or the level-plan workforce of the example's data
       D <- sc$data$Demand; D[1] <- D[1] - sc$I0; D[length(D)] <- D[length(D)] + sc$IT
-      level_W <- ceiling(max(0, cumsum(D) / cumsum(sc$K * sc$data[["Working days"]])) - 1e-9)
+      units <- sc$K * sc$data[["Working days"]]
+      level_W <- whole_workers(max(0, cumsum(D) / cumsum(units)), sum(units))
       updateNumericInput(session, "W", value = if (is.null(sc$transport$W)) level_W else sc$transport$W)
     }, ignoreInit = TRUE)
 
-    observeEvent(tryCatch(list(ap()$Dnet, ap()$days, ap()$K), error = function(e) NULL), {
+    on_change(function() ap()[c("Dnet", "days", "K")], function(basis) {
       a <- ap(); ex <- example_W()
       same_data <- !is.null(ex) && length(a$D) == length(ex$D) && isTRUE(all.equal(a$D, ex$D))
       if (!is.null(ex) && !same_data) example_W(NULL)
       if (same_data && isTRUE(all.equal(a$K, ex$K))) updateNumericInput(session, "W", value = ex$W)
-      else updateNumericInput(session, "W", value = ceiling(level_plan_workers(a) - 1e-9))
+      else updateNumericInput(session, "W", value = level_plan_whole(a))
     })
 
     # Everything for one workforce W; NULL if the capacity is too small.
@@ -219,7 +220,7 @@ transportation_plan_server <- function(id, ap) {
       lc <- transportation_least_cost(tp)
       opt <- transportation_optimal(tp)
       lc_cost <- transportation_cost(tp, lc$X)
-      lc_optimal <- lc$unmet <= 1e-6 && (is.null(opt) || lc_cost <= transportation_cost(tp, opt) + 1e-6)
+      lc_optimal <- lc$unmet <= 1e-6 && (is.null(opt) || lc_cost <= transportation_cost(tp, opt) * (1 + 1e-9))
       note <- if (is.null(opt)) "The cheapest-cell-first solution could not be checked with the exact LP."
         else if (lc_optimal) "The cheapest-cell-first solution is optimal (checked with an exact LP)."
         else if (lc$unmet > 1e-6) "The cheapest-cell-first rule left some demand unmet, so the exact LP optimum is used as the plan."
@@ -233,7 +234,11 @@ transportation_plan_server <- function(id, ap) {
 
     # The plan with whole workers (W rounded up); the tables below show this one.
     solved <- reactive({
-      s <- solve_for(ap_require(ap), ceiling(num(input$W) - 1e-9))
+      a <- ap_require(ap)
+      check_number(input$W, "The workforce W", zero_ok = TRUE)
+      check_number(num(input$ot_pct), "The overtime capacity", zero_ok = TRUE)
+      check_number(num(input$sub_cap), "The subcontracting capacity", zero_ok = TRUE)
+      s <- solve_for(a, ceiling(num(input$W) - 1e-9))
       validate(need(!is.null(s),
                     "Not enough capacity: some period's demand cannot be met without backorders. Increase W, overtime or subcontracting."))
       s
@@ -297,20 +302,12 @@ transportation_plan_server <- function(id, ap) {
     tableau_sheets <- function() {
       s <- solved()
       C <- s$tp$cost
-      cost <- data.frame(Source = s$tp$src$label, Capacity = round(s$tp$src$capacity, 3),
-                         check.names = FALSE)
-      for (j in seq_along(s$a$periods)) cost[[s$a$periods[j]]] <- C[, j]          # empty = not allowed
-      cost[["Unused"]] <- s$tp$src$unused_cost
-      alloc <- function(X) {
-        out <- data.frame(Source = s$tp$src$label, check.names = FALSE)
-        for (j in seq_along(s$a$periods)) out[[s$a$periods[j]]] <- round(X[, j], 3)
-        out[["Unused"]] <- round(X[, ncol(X)], 3)
-        out[["Capacity"]] <- round(s$tp$src$capacity, 3)
-        out <- rbind(out, cbind(data.frame(Source = "Demand", check.names = FALSE),
-                                as.data.frame(as.list(setNames(round(c(s$tp$demand, s$tp$unused), 3),
-                                                               c(s$a$periods, "Unused"))), check.names = FALSE),
-                                data.frame(Capacity = NA)))
-        out
+      cost <- setNames(data.frame(s$tp$src$label, round(s$tp$src$capacity, 3), C, s$tp$src$unused_cost),     # empty = not allowed
+                       c("Source", "Capacity", s$a$periods, "Unused"))
+      alloc <- function(X) {                       # the last row is the demand, the last column of X the unused capacity
+        cells <- round(rbind(X, c(s$tp$demand, s$tp$unused)), 3)
+        setNames(data.frame(c(s$tp$src$label, "Demand"), cells, c(round(s$tp$src$capacity, 3), NA)),
+                 c("Source", s$a$periods, "Unused", "Capacity"))
       }
       totals <- data.frame(
         Solution = c("North-west corner", "Cheapest cell first", "Optimal"),

@@ -20,7 +20,7 @@ abc_classify <- function(items, limit_a = 80, limit_b = 95) {
   o <- order(-volume)
   share <- 100 * volume[o] / sum(volume); cum <- cumsum(share)
   before <- c(0, cum[-length(cum)])            # cumulative % before the item is added
-  class <- ifelse(before < limit_a - 1e-9, "A", ifelse(before < limit_b - 1e-9, "B", "C"))
+  class <- ifelse(before < limit_a - 1e-10, "A", ifelse(before < limit_b - 1e-10, "B", "C"))
   data.frame(rank = seq_along(o), item = items$item[o], demand = items$demand[o], unit_cost = items$unit_cost[o],
              volume = volume[o], share = share, cum = cum, class = class)
 }
@@ -66,19 +66,20 @@ abc_analysis_server <- function(id) {
   moduleServer(id, function(input, output, session) {
     store <- item_input_server("items")
     output$empty <- renderUI(if (is.null(store()))
-      empty_state("Drop an item list here (Excel or .csv)", "Columns: item code, annual demand, unit cost - or use 'Load example data' on the left."))
+      empty_state("Drop an item list here (Excel or .csv)", "Columns: item code, annual demand, unit cost - or use 'Load example data'."))
 
     result <- reactive({
       req(store())
       a <- check_number(input$limit_a, "The class A limit"); b <- check_number(input$limit_b, "The class B limit")
-      validate(need(a < b && b <= 100, "The class limits must increase: A limit < B limit <= 100%."),
+      validate(need(a >= 1, "The class A limit must be at least 1%."),
+               need(a < b && b <= 100, "The class limits must increase: A limit < B limit <= 100%."),
                need(sum(store()$data$demand * store()$data$unit_cost) > 0, "The total $ volume is 0: check the demand and unit cost columns."))
       list(t = abc_classify(store()$data, a, b), a = a, b = b)
     })
     output$summary <- render_summary(result, function(r) {
       s <- abc_summary(r$t)
-      paste0(s$Items[1], " of ", nrow(r$t), " items are class A and make up ", fmt_num(s[["% of $ volume"]][1], 1),
-             "% of the annual $ volume (", fmt_num(sum(r$t$volume), 0), "): control these items most closely.")
+      paste0(s$Items[1], " of ", count_text(nrow(r$t), "item"), if (s$Items[1] == 1) " is class A and makes up " else " are class A and make up ", num_text(s[["% of $ volume"]][1], 1),
+             "% of the annual $ volume (", num_text(sum(r$t$volume), 0), "): control ", if (s$Items[1] == 1) "this item" else "these items", " most closely.")
     })
     item_table <- function() {
       t <- result()$t
@@ -99,14 +100,14 @@ abc_analysis_server <- function(id) {
       plot_frame(c(0.4, n + 0.6), c(0, top), xlab = if (n <= 40) "" else "Items, largest $ volume first", xaxt = "n")
       title(ylab = "Annual $ volume", line = 4.6)
       rect(seq_len(n) - 0.42, 0, seq_len(n) + 0.42, t$volume, col = cols[t$class], border = NA)
-      if (n <= 40) axis(1, at = seq_len(n), labels = t$item, las = 2, lwd = 0, cex.axis = 0.75)
+      if (n <= 40) axis(1, at = seq_len(n), labels = short_name(t$item, 16), las = 2, lwd = 0, cex.axis = 0.75)
       s <- max(t$volume) / 100                                   # right axis: cumulative %
       abline(h = c(r$a, r$b) * s, lty = 3, col = app_colors$muted)
       lines(seq_len(n), t$cum * s, col = app_colors$series[3], lwd = 2.2)
       points(seq_len(n), t$cum * s, pch = 16, cex = if (n <= 40) 0.9 else 0.4, col = app_colors$series[3])
       axis(4, at = seq(0, 100, 20) * s, labels = paste0(seq(0, 100, 20), "%"), lwd = 0)
-      plot_legend(c("Class A", "Class B", "Class C", "Cumulative %"), c(cols, app_colors$series[3]), pch = c(15, 15, 15, 16), lty = NA, ncol = 4)
-    }, bg = app_colors$plot_bg, res = 96)
+      plot_legend(c("Class A", "Class B", "Class C", "Cumulative %"), c(cols, app_colors$series[3]), pch = c(15, 15, 15, 16), lty = NA)
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
     output$download <- download_excel("abc_analysis", function() list(Items = item_table(), Classes = abc_summary(result()$t)))
     output$download_csv <- download_csv("abc_analysis", item_table)
   })

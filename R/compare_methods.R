@@ -13,24 +13,29 @@
 # 1) HELPER FUNCTIONS
 # ---------------------------------------------------------------------
 
-# Runs all methods. Returns a list of list(method, params, fitted, future).
+# Runs all methods. Returns results = a list of list(method, params, fitted, future),
+# start = the first evaluated period and missing = why the other methods are not included.
 compare_methods_run <- function(d, N, criterion, h) {
   n <- length(d)
   Nmax <- max(1, min(8, n - 3))
-  out <- list()
+  out <- list(); missing <- character(0)
   add <- function(method, params, fitted, future) {
+    validate(need(all(is.finite(future)), "no forecast can be calculated"))
     out[[length(out) + 1]] <<- list(method = method, params = params,
                                     fitted = fitted, future = future)
   }
-  try_add <- function(expr) tryCatch(expr, error = function(e) NULL)
+  leave_out <- function(method, why) missing <<- c(missing, paste0(method, " (", sub("[.]$", "", why), ")"))
+  try_add <- function(method, expr) tryCatch(expr, error = function(e)
+    leave_out(method, if (inherits(e, "validation")) conditionMessage(e) else "cannot be calculated for this data"))
+  seasons <- function(k) paste0("needs at least ", k * N, " observations for N = ", N)
   st <- regression_start(d)
 
-  try_add({
+  try_add("Moving average", {
     s <- moving_average_search(d, Nmax, criterion)
     F <- moving_average_forecast(d, s$N[1])
     add("Moving average", paste0("N = ", s$N[1]), F[1:n], rep(F[n + 1], h))
   })
-  try_add({
+  try_add("Weighted moving average", {
     k <- min(3, n - 2)
     g <- weight_grid(k, 0.05)
     s <- search_parameters(g, function(p) forecast_errors(
@@ -40,33 +45,33 @@ compare_methods_run <- function(d, N, criterion, h) {
     add("Weighted moving average", paste0("w = (", paste(w, collapse = ", "), ")"),
         F[1:n], rep(F[n + 1], h))
   })
-  try_add({
+  try_add("Simple exponential smoothing", {
     s <- search_parameters(data.frame(alpha = seq(0.01, 1, by = 0.01)), function(p)
       forecast_errors(d, exponential_smoothing_run(d, p[["alpha"]], st[["level"]])$F, 1:n),
       criterion)
     r <- exponential_smoothing_run(d, s$alpha[1], st[["level"]])
     add("Simple exponential smoothing", paste0("alpha = ", s$alpha[1]), r$F, rep(r$S[n], h))
   })
-  try_add({
+  try_add("Holt's method", {
     s <- search_smoothing_constants(c("alpha", "beta"), function(p) forecast_errors(
       d, holt_run(d, p[["alpha"]], p[["beta"]], st[["level"]], st[["slope"]])$F, 1:n), criterion)
     r <- holt_run(d, s$alpha[1], s$beta[1], st[["level"]], st[["slope"]])
     add("Holt's method", paste0("alpha = ", s$alpha[1], ", beta = ", s$beta[1]),
         r$F, r$S[n] + (1:h) * r$G[n])
   })
-  if (n >= N) try_add({
+  if (n < N) leave_out("Seasonal factors", seasons(1)) else try_add("Seasonal factors", {
     r <- seasonal_factors_run(d, N)
     add("Seasonal factors (quick and dirty)", paste0("N = ", N),
         r$mean * r$factors[season_position(1:n, N)],
         r$mean * r$factors[season_position((n + 1):(n + h), N)])
   })
-  if (n >= 2 * N) try_add({
+  if (n < 2 * N) leave_out("Seasonal decomposition", seasons(2)) else try_add("Seasonal decomposition", {
     r <- seasonal_decomposition_run(d, N)
     tf <- (n + 1):(n + h)
     add("Seasonal decomposition", paste0("N = ", N), r$fitted,
         (r$a + r$b * tf) * r$factors[season_position(tf, N)])
   })
-  if (n >= 2 * N) try_add({
+  if (n < 2 * N) leave_out("Winters' method", seasons(2)) else try_add("Winters' method", {
     c0 <- winters_initial_factors(d, N, st[["level"]], st[["slope"]])
     s <- search_smoothing_constants(c("alpha", "beta", "gamma"), function(p) forecast_errors(
       d, winters_run(d, N, p[["alpha"]], p[["beta"]], p[["gamma"]],
@@ -77,16 +82,21 @@ compare_methods_run <- function(d, N, criterion, h) {
         paste0("alpha = ", s$alpha[1], ", beta = ", s$beta[1], ", gamma = ", s$gamma[1]),
         r$F, (r$S[n] + (tf - n) * r$G[n]) * r$last_factors[season_position(tf, N)])
   })
-  try_add({
-    grid <- expand.grid(p = 0:2, d = 0:1, q = 0:2)
-    grid <- grid[rowSums(grid) > 0, ]
-    s <- box_jenkins_search(d, grid, TRUE, "AIC")
-    fit <- box_jenkins_fit(d, s$p[1], s$d[1], s$q[1], TRUE)
-    add("Box-Jenkins (best ARIMA by AIC)",
-        paste0("ARIMA(", s$p[1], ",", s$d[1], ",", s$q[1], ")"),
-        box_jenkins_fitted(d, fit), as.numeric(stats::predict(fit, n.ahead = h)$pred))
+  try_add("Box-Jenkins (ARIMA)", {
+    # AIC chooses p and q for d = 0 and for d = 1; AIC values of different d are not
+    # comparable, so d is chosen by the error measure over the same periods.
+    s <- do.call(rbind, lapply(0:1, function(dd)
+      head(box_jenkins_search(d, box_jenkins_grid("ARIMA", 2, dd, 2), TRUE, "AIC"), 1)))
+    validate(need(!is.null(s), "no model could be estimated"))
+    fits <- lapply(seq_len(nrow(s)), function(i) box_jenkins_fit(d, s$p[i], s$d[i], s$q[i], TRUE))
+    err <- vapply(fits, function(f) forecast_errors(d, box_jenkins_fitted(d, f), (Nmax + 1):n)[[criterion]], 0)
+    validate(need(any(!is.na(err)), "no model could be estimated"))
+    k <- which.min(err); fit <- fits[[k]]
+    add("Box-Jenkins (ARIMA)",
+        paste0("ARIMA(", s$p[k], ",", s$d[k], ",", s$q[k], ")"),
+        box_jenkins_fitted(d, fit), as.numeric(box_jenkins_predict(fit, n, h)$pred))
   })
-  list(results = out, start = Nmax + 1)
+  list(results = out, start = Nmax + 1, missing = missing)
 }
 
 
@@ -131,15 +141,19 @@ compare_methods_server <- function(id) {
   moduleServer(id, function(input, output, session) {
     demand <- series_input_server("data", example_column = "Seasonal")
     # season length N from the period names / dates (monthly -> 12, quarterly -> 4, ...)
-    observeEvent(demand(), auto_season_length(session, demand(), input$N))
+    auto_season_observe(input, session, demand)
+
+    season <- reactive(check_whole(input$N, "The season length N", 2, 366))
 
     run <- reactive({
       d <- demand()
-      req(input$N)
       validate(need(length(d) >= 6, "At least 6 observations are needed for a comparison."))
-      h <- horizon(input)
-      withProgress(message = "Running all methods...",
-                   compare_methods_run(d, as.integer(input$N), input$criterion, h))
+      N <- season(); h <- horizon(input)
+      r <- withProgress(message = "Running all methods...",
+                        compare_methods_run(d, N, input$criterion, h))
+      validate(need(length(r$results) > 0 && (input$criterion != "MAPE" || any(d[r$start:length(d)] != 0)),
+                    paste0("The methods cannot be compared by ", input$criterion, " for this data. Choose another error measure.")))
+      r
     })
 
     # Hold-out: all methods fitted again on the first n - k periods
@@ -147,10 +161,12 @@ compare_methods_server <- function(id) {
       k <- holdout_k(input)
       if (k == 0) return(NULL)
       d <- as.numeric(demand()); n <- length(d)
-      validate(need(n - k >= 6, "Too many hold-out periods: at least 6 periods must remain."))
+      validate(need(n - k >= 6, "Too many hold-out periods: at least 6 periods must remain."),
+               need(input$criterion != "MAPE" || any(d[(n - k + 1):n] != 0),
+                    "The hold-out test cannot use MAPE: the demand of every hold-out period is 0. Choose MAD or MSE."))
       list(k = k, actual = d[(n - k + 1):n],
            run = withProgress(message = "Hold-out test...",
-                              compare_methods_run(d[1:(n - k)], as.integer(input$N), input$criterion, k)))
+                              compare_methods_run(d[1:(n - k)], season(), input$criterion, k)))
     })
 
     table <- reactive({
@@ -175,6 +191,7 @@ compare_methods_server <- function(id) {
       tab <- tab[order(tab[[key]], na.last = TRUE), ]
       rownames(tab) <- NULL
       attr(tab, "key") <- key
+      validate(need(any(!is.na(tab[[key]])), paste0("The methods cannot be compared by ", key, " for this data. Choose another error measure or fewer hold-out periods.")))
       tab
     })
 
@@ -186,51 +203,44 @@ compare_methods_server <- function(id) {
     output$kpis <- renderUI({
       tab <- tryCatch(table(), error = function(e) e)
       if (inherits(tab, "error")) {
-        if (nzchar(conditionMessage(tab))) return(NULL)
+        if (nzchar(conditionMessage(tab))) return(warning_box(tab))
         return(empty_state("Drop an Excel or .csv file here to compare the methods",
-                           "or click to choose a file - or use 'Load example data' on the left."))
+                           "or click to choose a file - or use 'Load example data'."))
       }
       div(class = "kpi-row",
           kpi_tile("Best method", tab$Method[1], tab$Parameters[1]),
           kpi_tile(paste("Best", attr(tab, "key")),
-                   paste0(fmt_num(tab[[attr(tab, "key")]][1]), if (input$criterion == "MAPE") " %" else "")),
-          kpi_tile("Its next-period forecast", fmt_num(tab[["Next forecast"]][1])))
+                   paste0(fmt_num(tab[[attr(tab, "key")]][1], decimals(tab[[attr(tab, "key")]])), if (input$criterion == "MAPE") " %" else "")),
+          kpi_tile("Its next-period forecast", fmt_num(tab[["Next forecast"]][1], decimals(demand()))))
     })
 
     output$bar_plot <- renderPlot({
       tab <- table(); k <- attr(tab, "key")
       tab <- tab[!is.na(tab[[k]]), ]
-      tab <- tab[rev(seq_len(nrow(tab))), ]           # best at the top
-      v <- tab[[k]]
-      cols <- ifelse(seq_along(v) == length(v), app_colors$series[1], app_colors$bar_dim)
-      plot_setup(mar = c(3.5, 15, 2.6, 4))
-      plot(NA, xlim = c(0, max(v) * 1.15), ylim = c(0.5, length(v) + 0.5),
-           axes = FALSE, xlab = "", ylab = "")
-      title(paste(k, "by method (lower is better)"), adj = 0, line = 1.2)
-      abline(v = pretty(c(0, max(v))), col = app_colors$grid)
-      axis(1, at = pretty(c(0, max(v))), lwd = 0, lwd.ticks = 1)
-      rect(0, seq_along(v) - 0.35, v, seq_along(v) + 0.35, col = cols, border = NA)
-      axis(2, at = seq_along(v), labels = tab$Method, lwd = 0, las = 1, cex.axis = 0.82)
-      text(v, seq_along(v), fmt_num(v), pos = 4, cex = 0.78, col = app_colors$ink_2, xpd = TRUE)
-    }, bg = app_colors$plot_bg, res = 96)
+      plot_ranking(tab$Method, tab[[k]], paste(k, "by method (lower is better)"), decimals(tab[[k]]))
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
     output$table <- renderTable({
       tab <- table()
       tab$Method <- ifelse(seq_len(nrow(tab)) == 1, paste("\u2605", tab$Method), tab$Method)
       tab
-    }, digits = 3)
+    }, digits = function() decimals_mse(demand(), 3), na = "-")
 
     output$note <- renderText({
       r <- run()
       tr <- test_run()
+      missing <- if (length(r$missing)) paste0(" Not included: ", paste(r$missing, collapse = "; "), ".")
       if (!is.null(tr)) {
-        return(paste0("Ranked by the hold-out test: every method was fitted on the first ",
-                      length(demand()) - tr$k, " periods and forecast the last ", tr$k,
-                      ". The best method (\u2605) has the smallest ", attr(table(), "key"), "."))
+        m <- length(demand()) - tr$k; short <- setdiff(tr$run$missing, r$missing)
+        return(paste0("Ranked by the hold-out test: every method was fitted on the first ", m,
+                      " periods and forecast the last ", tr$k,
+                      ". The best method (\u2605) has the smallest ", attr(table(), "key"), ".",
+                      if (length(short)) paste0(" No hold-out test with only ", m, " periods: ", paste(short, collapse = "; "), "."),
+                      missing))
       }
       paste0("All methods are evaluated over periods ", period_label(demand(), r$start), " - ",
              period_label(demand(), length(demand())),
-             ". The best method (\u2605) has the smallest ", input$criterion, ".")
+             ". The best method (\u2605) has the smallest ", input$criterion, ".", missing)
     })
 
     output$best_plot <- renderPlot({
@@ -245,7 +255,7 @@ compare_methods_server <- function(id) {
       points((n + 1):(n + h), m$future, pch = 21, bg = app_colors$series[2], col = app_colors$plot_bg, cex = 1.5)
       plot_legend(c("Actual demand", paste("One-step forecast -", m$method), "Future forecast"),
                   c(app_colors$ink_2, app_colors$series[1], app_colors$series[2]), lty = c(1, 2, 1))
-    }, bg = app_colors$plot_bg, res = 96)
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
     output$download <- downloadHandler(
       filename = function() "forecasting_methods_comparison.xlsx",

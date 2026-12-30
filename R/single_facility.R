@@ -23,7 +23,7 @@
 weighted_median <- function(name, coord, w) {
   o <- order(coord)
   t <- data.frame(name = name[o], coord = coord[o], w = w[o], cum = cumsum(w[o]))
-  half <- sum(w) / 2; eps <- 1e-9 * sum(w)
+  half <- sum(w) / 2; eps <- 1e-12 * sum(w)               # only the last digits of the sums
   from <- t$coord[which(t$cum >= half - eps)[1]]
   to   <- t$coord[which(t$cum > half + eps)[1]]
   list(table = t, half = half, range = c(from, to))
@@ -44,8 +44,10 @@ weiszfeld <- function(p, tol = 1e-4, max_iter = 200) {
   }
   for (k in seq_len(max_iter)) {
     u <- pull_of(z); R <- sqrt(sum(u$R^2))
-    if (u$here > 0 && R <= u$here * (1 + 1e-9)) {
-      note <- "The solution is at an existing point."; converged <- TRUE; break
+    if (u$here > 0 && R <= u$here * (1 + 1e-12)) {
+      j <- which.min(point_distance(z[1], z[2], p$a, p$b, "euclidean")); at <- c(p$a[j], p$b[j])
+      if (any(at != z)) path[nrow(path) + 1, ] <- list(k, at[1], at[2], objective(at), sqrt(sum((at - z)^2)))
+      z <- at; note <- "The solution is at an existing point."; converged <- TRUE; break
     }
     new <- z + u$R / u$g * (if (u$here > 0) 1 - u$here / R else 1)      # = sum(a g) / sum(g) when no point is hit
     move <- sqrt(sum((new - z)^2)); z <- new
@@ -55,7 +57,7 @@ weiszfeld <- function(p, tol = 1e-4, max_iter = 200) {
   # the method approaches an existing point very slowly: test the nearest one directly
   j <- which.min(point_distance(z[1], z[2], p$a, p$b, "euclidean"))
   at <- c(p$a[j], p$b[j]); u <- pull_of(at)
-  if (is.null(note) && sqrt(sum(u$R^2)) <= u$here * (1 + 1e-9)) {
+  if (is.null(note) && sqrt(sum(u$R^2)) <= u$here * (1 + 1e-12)) {
     z <- at; converged <- TRUE
     note <- paste0("The iterations approach the existing point ", p$name[j], ", which is the optimal location.")
   }
@@ -106,11 +108,10 @@ single_facility_server <- function(id) {
     result <- reactive({
       p <- read_points(pts$values())
       tol <- check_number(input$tol, "The stopping distance")
-      it <- check_number(input$max_iter, "The number of iterations")
-      validate(need(it >= 1 && it <= 5000, "The number of iterations must be between 1 and 5000."))
+      it <- check_whole(input$max_iter, "The number of iterations", 1, 5000)
       mx <- weighted_median(p$name, p$a, p$w); my <- weighted_median(p$name, p$b, p$w)
       list(p = p, mx = mx, my = my, rect_cost = load_distance(mx$range[1], my$range[1], p, "rectilinear"),
-           euc = weiszfeld(p, tol, as.integer(it)))
+           euc = weiszfeld(p, tol, it))
     })
 
     interval <- function(r) if (r[1] == r[2]) fmt_num(r[1], 3) else paste("any value from", fmt_num(r[1], 3), "to", fmt_num(r[2], 3))
@@ -124,8 +125,8 @@ single_facility_server <- function(id) {
     output$kpis <- renderUI({
       r <- quiet(result)
       div(class = "kpi-row",
-          kpi_tile("Rectilinear cost", fmt_num(r$rect_cost), "load x rectilinear distance"),
-          kpi_tile("Euclidean cost", fmt_num(r$euc$cost), "load x Euclidean distance"),
+          kpi_tile("Rectilinear cost", num_text(r$rect_cost), "load x rectilinear distance"),
+          kpi_tile("Euclidean cost", num_text(r$euc$cost), "load x Euclidean distance"),
           kpi_tile("Gravity start", paste0("x ", fmt_num(r$euc$path$x[1], 3), ", y ", fmt_num(r$euc$path$y[1], 3))),
           kpi_tile("Iterations", nrow(r$euc$path) - 1, if (r$euc$converged) "converged" else "not converged yet"))
     })
@@ -136,23 +137,24 @@ single_facility_server <- function(id) {
       lines(r$euc$path$x, r$euc$path$y, col = app_colors$series[2], lwd = 1.6)
       points(r$euc$path$x, r$euc$path$y, pch = 16, cex = 0.5, col = app_colors$series[2])
       points(r$euc$z[1], r$euc$z[2], pch = 4, cex = 1.7, lwd = 3, col = app_colors$series[2])
+      point_names(r$p, rbind(c(mean(r$mx$range), mean(r$my$range)), r$euc$z), c("", ""))
       plot_legend(c("Existing point (size = load)", "Rectilinear solution", "Euclidean solution and path"),
-                  app_colors$series[c(1, 3, 2)], pch = c(16, 15, 4), lty = NA, ncol = 3)
-    }, bg = app_colors$plot_bg, res = 96)
+                  app_colors$series[c(1, 3, 2)], pch = c(16, 15, 4), lty = NA)
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
     median_table <- function(m, axis) {
       setNames(m$table, c("Point", paste(axis, "coordinate"), "Weight", "Cumulative weight"))
     }
     show_median <- function(m, axis) {
       t <- median_table(m, axis)
-      tagList(p(class = "result-note", paste0("Half of the total weight = ", fmt_num(m$half), ". Optimal ", axis, ": ", interval(m$range), ".")),
+      tagList(p(class = "result-note", paste0("Half of the total weight = ", num_text(m$half), ". Optimal ", axis, ": ", interval(m$range), ".")),
               result_table(t, 3, marks = mark_rows(t, m$table$coord >= m$range[1] & m$table$coord <= m$range[2])))
     }
     path_table <- function(r) setNames(r$euc$path, c("Iteration", "x", "y", "Total cost", "Distance moved"))
     output$x_table <- renderUI(show_median(quiet(result)$mx, "x"))
     output$y_table <- renderUI(show_median(quiet(result)$my, "y"))
     output$path_table <- renderUI({
-      r <- quiet(result); t <- path_table(r)
+      r <- quiet(result); t <- path_table(r); t[c("x", "y")] <- round(t[c("x", "y")], 4)
       note <- c(r$euc$note, if (!r$euc$converged) "The point is still moving: increase the number of iterations.")
       tagList(note_box(note), result_table(t, 4, marks = mark_rows(t, nrow(t))))
     })

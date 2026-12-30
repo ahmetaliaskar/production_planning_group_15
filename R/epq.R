@@ -47,6 +47,7 @@ epq_ui <- function(id) {
       plotOutput(ns("plot"), height = "340px"),
       h4("Results"),
       uiOutput(ns("result_table")),
+      uiOutput(ns("rounding")),
       h4("Values used in the calculation (all per year)"),
       uiOutput(ns("converted")),
       uiOutput(ns("policy_block"))
@@ -72,22 +73,24 @@ epq_server <- function(id) {
       wd <- read_work_days(input)
       lambda <- check_number(input$demand, "The demand") * per_year(input$demand_unit, wd)
       P <- check_number(input$prod_rate, "The production rate P") * per_year(input$prod_rate_unit, wd)
-      validate(need(P > lambda, paste0("The production rate P (", fmt_num(P), " units per year) must be larger than the demand \u03bb (", fmt_num(lambda),
-                                       " units per year). With P \u2264 \u03bb the plant cannot meet the demand.")))
+      validate(need(P != lambda, paste0("The production rate P is equal to the demand \u03bb (", units_text(lambda), " per year). Production would never stop, ",
+                                        "so there is no lot size to calculate: P must be larger than \u03bb.")),
+               need(P > lambda, paste0("The production rate P (", units_text(P), " per year) must be larger than the demand \u03bb (", units_text(lambda),
+                                       " per year). With P < \u03bb the plant cannot meet the demand.")))
       K <- check_number(input$order_cost, "The setup cost K"); h <- read_holding(input)
       c(list(K = K, lambda = lambda, h = h, P = P, wd = wd), epq_policy(K, lambda, h, P))
     })
 
     output$summary <- render_summary(result, function(r) {
       w <- r$whole
-      paste0("Produce ", fmt_num(w$Q), " units in each run and start a new run when the stock reaches 0; this happens about every ",
+      paste0("Produce ", units_text(w$Q), " in each run and start a new run when the stock reaches 0; this happens about every ",
              time_text(w$T, r$wd), ", and each run takes about ", time_text(w$T1, r$wd), ".")
     })
     output$kpis <- renderUI({
       r <- quiet(result); w <- r$whole
       div(class = "kpi-row",
-          kpi_tile("Lot size Q", fmt_num(w$Q), "units per run"), kpi_tile("Maximum inventory H", fmt_num(w$H), "units"),
-          kpi_tile("Runs per year", fmt_num(1 / w$T)), kpi_tile("Annual cost", fmt_num(w$total), "setup + holding"))
+          kpi_tile("Lot size Q", num_text(w$Q), "units per run"), kpi_tile("Maximum inventory H", num_text(w$H), "units"),
+          kpi_tile("Runs per year", num_text(1 / w$T)), kpi_tile("Annual cost", num_text(w$total), "setup + holding"))
     })
     output$plot <- renderPlot({
       r <- quiet(result); w <- r$whole; cycles <- 3
@@ -98,25 +101,31 @@ epq_server <- function(id) {
         x <- (k * w$T + c(0, w$T1, w$T)) * f
         rect(x[1], 0, x[2], w$H, col = app_colors$band_test, border = NA)
         lines(x, c(0, w$H, 0), col = app_colors$series[1], lwd = 2.5)
-        if (k == 0) {
-          text(mean(x[1:2]), 0, "uptime", pos = 3, cex = 0.75, col = app_colors$ink_2, xpd = TRUE)
+        fits <- strwidth("uptime", cex = 0.75) < diff(x[1:2]) && strwidth("downtime", cex = 0.75) < 0.7 * diff(x[2:3])
+        if (k == 0 && fits) {                       # else the legend alone explains the green part
+          text(mean(x[1:2]), 0, "uptime", pos = 3, cex = 0.75, col = app_colors$ink_2)
           text(mean(x[2:3]), 0, "downtime", pos = 3, cex = 0.75, col = app_colors$ink_2)
         }
       }
       abline(h = w$H, lty = 2, col = app_colors$series[2])
-      text(cycles * w$T * f, w$H, paste("H =", fmt_num(w$H)), adj = c(1, -0.5), cex = 0.8, col = app_colors$ink_2)
+      text(cycles * w$T * f, w$H, paste("H =", num_text(w$H)), adj = c(1, -0.5), cex = 0.8, col = app_colors$ink_2)
       plot_legend(c("Stock on hand", "Maximum inventory", "Production is running"), c(app_colors$series[1:2], "#14a37f55"),
-                  pch = c(NA, NA, 15), lty = c(1, 2, NA), ncol = 3)
-    }, bg = app_colors$plot_bg, res = 96)
+                  pch = c(NA, NA, 15), lty = c(1, 2, NA))
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
     output$result_table <- renderUI({
       r <- quiet(result)
-      show <- function(x) c(fmt_num(x$Q), fmt_num(1 / x$T), time_text(x$T, r$wd), time_text(x$T1, r$wd), time_text(x$T2, r$wd),
-                            fmt_num(c(x$H, x$setup, x$holding, x$total)))
+      show <- function(x) c(num_text(x$Q), num_text(1 / x$T), time_text(x$T, r$wd), time_text(x$T1, r$wd), time_text(x$T2, r$wd),
+                            num_text(c(x$H, x$setup, x$holding, x$total)))
       result_table(data.frame(
         Result = c("Lot size Q", "Production runs per year", "Cycle time T", "Uptime T1", "Downtime T2", "Maximum inventory H",
                    "Annual setup cost", "Annual holding cost", "Annual total cost"),
         "Exact" = show(r$exact), "Rounded policy (whole units)" = show(r$whole), check.names = FALSE))
+    })
+    output$rounding <- renderUI({
+      r <- quiet(result)
+      p(class = "result-note", "Q is rounded up to whole units.",
+        rounding_note(r$exact$Q, r$whole$Q, function(Q) r$K * r$lambda / Q + r$h1 * Q / 2))
     })
     output$converted <- renderUI({
       r <- quiet(result)
@@ -131,14 +140,15 @@ epq_server <- function(id) {
       P <- item_or_screen(it, "prod_rate", function() check_number(input$prod_rate, "The production rate P") * per_year(input$prod_rate_unit, wd))
       h <- item_holding(it, input)
       from_screen <- screen_values_note(it, list("K" = "order_cost", "production rate" = "prod_rate", "holding cost" = c("hold_h", "hold_i")))
-      do.call(rbind, lapply(seq_len(nrow(it)), function(i) {
-        base <- data.frame("Item code" = it$item[i], "Annual demand" = it$demand[i], "Annual production rate" = P[i], K = K[i], h = h[i], check.names = FALSE)
-        note <- if (!all(c(it$demand[i], K[i], h[i]) > 0)) "demand, K and h must be larger than 0" else if (P[i] <= it$demand[i]) "P must be larger than the demand" else ""
-        w <- if (nzchar(note)) list(Q = NA, H = NA, T = NA, T1 = NA, T2 = NA, setup = NA, holding = NA, total = NA) else epq_policy(K[i], it$demand[i], h[i], P[i])$whole
-        cbind(base, data.frame("Lot size Q" = w$Q, "Maximum inventory H" = round(w$H, 2), "Runs per year" = round(1 / w$T, 2),
-                               "Uptime (days)" = round(w$T1 * wd, 2), "Downtime (days)" = round(w$T2 * wd, 2),
-                               "Setup cost" = round(w$setup, 2), "Holding cost" = round(w$holding, 2), "Total annual cost" = round(w$total, 2), Note = if (nzchar(note)) note else from_screen[i], check.names = FALSE))
-      }))
+      note <- ifelse(!(it$demand > 0 & K > 0 & h > 0), "demand, K and h must be larger than 0", ifelse(P <= it$demand, "P must be larger than the demand", ""))
+      ok <- !nzchar(note)
+      p <- lapply(which(ok), function(i) epq_policy(K[i], it$demand[i], h[i], P[i])$whole)
+      column <- function(f) { x <- rep(NA_real_, nrow(it)); x[ok] <- vapply(p, function(w) round_small(f(w)), numeric(1)); x }    # one result of every item
+      data.frame("Item code" = it$item, "Annual demand" = it$demand, "Annual production rate" = P, K = K, h = h,
+                 "Lot size Q" = column(function(w) w$Q), "Maximum inventory H" = column(function(w) w$H), "Runs per year" = column(function(w) 1 / w$T),
+                 "Uptime (days)" = column(function(w) w$T1 * wd), "Downtime (days)" = column(function(w) w$T2 * wd),
+                 "Setup cost" = column(function(w) w$setup), "Holding cost" = column(function(w) w$holding), "Total annual cost" = column(function(w) w$total),
+                 Note = ifelse(ok, from_screen, note), check.names = FALSE)
     })
     output$policy_block <- renderUI({
       req(store())

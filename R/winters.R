@@ -14,6 +14,7 @@
 #              (or typed by the user)
 #   c_j      : average of D_t / (S_0 + G_0 t) over the periods of position j,
 #              scaled so that the factors add up to N
+# The method divides by S_t and c_t, so both must stay larger than 0.
 # =====================================================================
 
 
@@ -24,7 +25,10 @@ winters_initial_factors <- function(d, N, S0, G0) {
   t <- seq_along(d)
   ratio <- d / (S0 + G0 * t)
   raw <- tapply(ratio, season_position(t, N), mean)
-  as.numeric(raw) * N / sum(raw)
+  c0 <- as.numeric(raw) * N / sum(raw)
+  validate(need(all(is.finite(c0)) && all(c0 > 0) && all(S0 + G0 * t > 0),
+                "Winters' method needs a starting line and seasonal factors larger than 0: check S0 and G0, and seasons in which the demand is always 0."))
+  c0
 }
 
 winters_run <- function(d, N, alpha, beta, gamma, S0, G0, c0) {
@@ -77,27 +81,20 @@ winters_server <- function(id) {
   moduleServer(id, function(input, output, session) {
     demand <- series_input_server("data", example_column = "Seasonal")
     # season length N from the period names / dates (monthly -> 12, quarterly -> 4, ...)
-    observeEvent(demand(), auto_season_length(session, demand(), input$N))
-    observeEvent(demand(), suggest_initial_values(session, demand()))
+    auto_season_observe(input, session, demand)
+    on_change(function() as.numeric(demand()), function(d) suggest_initial_values(session, d))
 
     # The whole calculation for data d and horizon h (also used for the hold-out test)
     compute <- function(d, h) {
       n <- length(d)
-      req(input$N)
-      N <- as.integer(input$N)
-      validate(need(N >= 2 && n >= 2 * N,
-                    "The data must contain at least two complete seasons."))
+      N <- season_length(input, n, seasons = 2)
       st <- initial_values(input, d)
       S0 <- st[["level"]]; G0 <- st[["slope"]]
       c0 <- winters_initial_factors(d, N, S0, G0)
-      validate(need(all(is.finite(c0)) && all(c0 > 0),
-                    "The initial line gives zero or negative values; check S0 and G0."))
       search <- NULL
       if (input$mode == "manual") {
-        req(input$alpha, input$beta, input$gamma)
-        alpha <- input$alpha; beta <- input$beta; gamma <- input$gamma
-        validate(need(all(c(alpha, beta, gamma) > 0 & c(alpha, beta, gamma) <= 1),
-                      "alpha, beta and gamma must be in (0, 1]."))
+        typed <- smoothing_constants(input, c("alpha", "beta", "gamma"))
+        alpha <- typed[["alpha"]]; beta <- typed[["beta"]]; gamma <- typed[["gamma"]]
       } else {
         search <- withProgress(message = "Searching alpha, beta, gamma...", {
           search_smoothing_constants(
@@ -109,6 +106,8 @@ winters_server <- function(id) {
         alpha <- search$alpha[1]; beta <- search$beta[1]; gamma <- search$gamma[1]
       }
       run <- winters_run(d, N, alpha, beta, gamma, S0, G0, c0)
+      validate(need(all(is.finite(c(run$F, run$S, run$last_factors))),
+                    "A seasonal factor or the level fell to 0 during the calculation, and Winters' method divides by them. Choose smaller smoothing constants or another method."))
       tf <- (n + 1):(n + h)
       list(method  = paste0("Winters' method (alpha = ", alpha, ", beta = ", beta,
                             ", gamma = ", gamma, "), N = ", N),

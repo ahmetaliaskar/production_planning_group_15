@@ -19,7 +19,7 @@ read_workbook <- function(path, file_name) {
   ext <- tolower(tools::file_ext(file_name))
   if (ext %in% c("xlsx", "xls")) {
     sheets <- readxl::excel_sheets(path)
-    out <- lapply(sheets, function(sh) as.data.frame(readxl::read_excel(path, sheet = sh)))
+    out <- lapply(sheets, function(sh) read_excel_sheet(path, sh))
     names(out) <- if (length(sheets) == 1) file_name else paste(file_name, ">", sheets)
     out[vapply(out, function(df) nrow(df) > 0 && ncol(df) > 0, logical(1))]
   } else {
@@ -74,6 +74,12 @@ library_add_files <- function(session, files) {
   }
   lib(current)
   list(added = added, skipped = files$name[!ok], failed = failed)
+}
+
+# The message if none of the uploaded files could be added.
+library_problem <- function(res) {
+  if (!inherits(res, "error") && length(res$skipped) > 0) "Please choose an .xlsx, .xls or .csv file."
+  else "The file could not be read or has no data."
 }
 
 # Short description of a dataset: rows, columns, numeric columns.
@@ -159,7 +165,7 @@ data_library_server <- function(id) {
     observeEvent(list(input$selected, lib()), {
       req(input$selected, input$selected %in% names(lib()))
       cols <- label_column_candidates(lib()[[input$selected]])$series
-      updateSelectInput(session, "send_column", choices = cols, selected = tail(cols, 1))
+      updateSelectInput(session, "send_column", choices = cols, selected = default_series(cols))
     })
     observeEvent(input$send, {
       req(input$selected, input$selected %in% names(lib()), input$target)
@@ -190,7 +196,7 @@ data_library_server <- function(id) {
       l <- lib()
       if (length(l) == 0) {
         return(empty_state("Drop Excel or .csv files here",
-                           "or click to choose them - or use 'Add a whole folder' on the left."))
+                           "or click to choose them - or use 'Add a whole folder'."))
       }
       div(class = "kpi-row",
           kpi_tile("Datasets", length(l)),
@@ -212,9 +218,8 @@ data_library_server <- function(id) {
     output$preview <- renderTable({
       req(input$selected, input$selected %in% names(lib()))
       df <- head(lib()[[input$selected]], 15)
-      dates <- vapply(df, function(x) inherits(x, c("Date", "POSIXt")), logical(1))
-      df[dates] <- lapply(df[dates], function(x) format(as.Date(x)))
+      df[] <- lapply(df, function(x) if (is.numeric(x)) x else as_text(x))
       df
-    })
+    }, na = "")
   })
 }

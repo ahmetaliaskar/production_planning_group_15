@@ -30,8 +30,8 @@ per_year <- function(unit, work_days) c(day = work_days, week = 52, month = 12, 
 time_text <- function(years, work_days) {
   unit <- if (years >= 2) "year" else if (years * 52 >= 1) "week" else "day"
   value <- years * per_year(unit, work_days)
-  value <- if (value >= 10) round(value) else round(value, 1)
-  paste0(fmt_num(value, 1), if (unit == "day") " working", " ", unit, if (value != 1) "s")
+  value <- if (value >= 10) round(value) else if (value >= 0.1) round(value, 1) else signif(value, 2)
+  paste0(if (value >= 1e-4) num_text(value, 5) else format(value), if (unit == "day") " working", " ", unit, if (value != 1) "s")
 }
 
 # Unit for the time axis of a plot that shows `years` years.
@@ -64,13 +64,19 @@ item_columns <- list(
 read_items <- function(df) {
   key <- gsub("[^a-z]", "", tolower(names(df)))
   out <- data.frame(row.names = seq_len(nrow(df)))
-  notes <- character(0)
+  notes <- attr(df, "notes")
   for (col in names(item_columns)) {
     j <- match(TRUE, key %in% item_columns[[col]])
     if (!is.na(j)) {
-      out[[col]] <- if (col == "item") trimws(as.character(df[[j]])) else as_number(df[[j]])
+      out[[col]] <- if (col == "item") trimws(as_text(df[[j]])) else as_number(df[[j]])
       if (col == "lead") attr(out, "lead_unit") <- (Filter(function(u) grepl(u, key[j]), time_units))[1]
-      if (col == "hold_i" && (grepl("%", names(df)[j], fixed = TRUE) || isTRUE(max(out[[col]], na.rm = TRUE) > 1))) out[[col]] <- out[[col]] / 100
+      if (col == "hold_i") {                                    # 25 and 25% -> 0.25
+        rate <- out[[col]]; sign <- grepl("%", df[[j]], fixed = TRUE)
+        percent <- sign | any(rate[!sign] >= 1, na.rm = TRUE)   # numbers that are all below 1 are shares: Excel stores 25% as 0.25
+        out[[col]] <- ifelse(percent, rate / 100, rate)
+        k <- which(!sign & rate > 0 & (rate < 1 & (percent | grepl("%", names(df)[j], fixed = TRUE)) | rate == 1))[1]
+        if (!is.na(k)) notes <- c(notes, paste0("The interest rate ", number_text(rate[k]), " was read as ", number_text(100 * out[[col]][k]), "%."))
+      }
     }
   }
   missing <- setdiff(c("item", "demand", "unit_cost"), names(out))
@@ -79,10 +85,11 @@ read_items <- function(df) {
     stop(paste0("The file needs the column(s): ", paste(label, collapse = ", "), "."))
   }
   lead_unit <- attr(out, "lead_unit")
-  blank <- (is.na(out$item) | out$item == "") & is.na(out$demand) & is.na(out$unit_cost)
+  if (any(is_total(out$item))) notes <- c(notes, paste0("The row '", out$item[is_total(out$item)][1], "' is not an item and was left out."))
+  blank <- is_total(out$item) | (is.na(out$item) | out$item == "") & is.na(out$demand) & is.na(out$unit_cost)
   bad <- !blank & (is.na(out$item) | out$item == "" | is.na(out$demand) | out$demand < 0 | is.na(out$unit_cost) | out$unit_cost < 0)
   for (i in which(bad)) {
-    v <- function(x) if (is.na(x)) "missing" else if (x < 0) "negative" else "ok"
+    v <- function(x) if (is.na(x)) "missing or not a number" else if (x < 0) "negative" else "ok"
     notes <- c(notes, paste0("Row ", i, " (", if (is.na(out$item[i]) || out$item[i] == "") "no item code" else out$item[i], ") was left out: demand ",
                              v(out$demand[i]), ", unit cost ", v(out$unit_cost[i]), "."))
   }
@@ -161,7 +168,7 @@ item_input_server <- function(id, on_select = NULL, auto = TRUE) {
     output$check <- renderUI({
       s <- store(); if (is.null(s)) return(NULL)
       div(class = if (length(s$notes)) "data-check warn" else "data-check",
-          div(icon(if (length(s$notes)) "triangle-exclamation" else "circle-check"), paste0(" ", nrow(s$data), " items loaded")),
+          div(icon(if (length(s$notes)) "triangle-exclamation" else "circle-check"), paste0(" ", count_text(nrow(s$data), "item"), " loaded")),
           if (length(s$notes)) tags$ul(lapply(s$notes, tags$li)))
     })
     output$template <- downloadHandler(
@@ -205,8 +212,17 @@ holding_ui <- function(ns, h, i, c = NULL, mode = "ic") tagList(
 
 read_work_days <- function(input) {
   d <- check_number(input$work_days, "Working days per year")
-  validate(need(d <= 366, "Working days per year cannot be more than 366."))
+  validate(need(d >= 1 && d <= 366, "Working days per year must be between 1 and 366."))
   d
+}
+
+# Every quantity is rounded up to whole units. If the next smaller whole quantity would be
+# visibly cheaper, this sentence says so. cost: cost of an order quantity.
+rounding_note <- function(exact, Q, cost, what = "would cost") {
+  low <- floor(exact)
+  if (low < 1 || low >= Q) return(NULL)
+  a <- cost(low); b <- cost(Q)
+  if (a < b && num_text(a) != num_text(b)) paste0(" Rounding down to ", units_text(low), " ", what, " ", num_text(a), " instead of ", num_text(b), ".")
 }
 
 # Holding cost per unit per year from the screen; `unit_cost` can be a vector.
@@ -234,7 +250,8 @@ fill_item_inputs <- function(session, row, lead_unit = NULL) {
   }
   missing <- c(if (!has(row$order_cost)) "ordering cost", if (!has(row$hold_h) && !has(row$hold_i)) "holding cost")
   if (length(missing) > 0)
-    showNotification(paste0(row$item, " has no ", paste(missing, collapse = " and no "), " in the item list: check the value on the left."), type = "warning")
+    showNotification(paste0(row$item, " has no ", paste(missing, collapse = " and no "), " in the item list: check the value in its box."),
+                     type = "warning", id = session$ns("missing_values"))
 }
 
 # One value per item: from the file, or - where the file has none - from the screen.

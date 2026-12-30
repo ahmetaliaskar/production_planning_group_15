@@ -65,15 +65,10 @@ moving_average_server <- function(id) {
       n <- length(d)
       search <- NULL
       if (input$mode == "manual") {
-        req(input$N)
-        N <- as.integer(input$N)
-        validate(need(N >= 1 && N < n, "N must be between 1 and n - 1."))
+        N <- check_whole(input$N, "N", 1, n - 1)
         start <- N + 1
       } else {
-        req(input$Nmax)
-        Nmax <- as.integer(input$Nmax)
-        validate(need(Nmax >= 1 && Nmax < n,
-                      "The largest N must be smaller than the number of observations."))
+        Nmax <- check_whole(input$Nmax, "The largest N (at most the number of observations - 1)", 1, n - 1)
         search <- moving_average_search(d, Nmax, input$criterion)
         N <- search$N[1]
         start <- Nmax + 1

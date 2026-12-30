@@ -19,7 +19,7 @@ factor_rating <- function(weights, scores) {
   w <- weights / sum(weights)
   weighted <- scores * w
   total <- colSums(weighted)
-  list(w = w, weighted = weighted, total = total, rank = rank(-round(total, 9), ties.method = "min"))
+  list(w = w, weighted = weighted, total = total, rank = rank_lowest(-total))
 }
 
 # Crossover volume of every pair of sites (NA = the lines do not cross at V > 0).
@@ -36,10 +36,10 @@ break_even_ranges <- function(F, v) {
   cuts <- sort(unique(c(0, cuts[!is.na(cuts)])))
   ends <- c(cuts[-1], Inf)
   middle <- ifelse(is.finite(ends), (cuts + ends) / 2, cuts + 1)
-  site <- vapply(middle, function(V) which.min(F + v * V), integer(1))
-  keep <- c(TRUE, diff(site) != 0)
+  sites <- lapply(middle, function(V) which(is_lowest(F + v * V)))           # more than one: equal cost lines
+  keep <- c(TRUE, !mapply(identical, sites[-1], sites[-length(sites)]))
   from <- cuts[keep]
-  data.frame(site = site[keep], from = from, to = c(from[-1], Inf))
+  data.frame(site = vapply(sites[keep], `[`, integer(1), 1), from = from, to = c(from[-1], Inf), sites = I(sites[keep]))
 }
 
 factor_example <- function() {
@@ -128,13 +128,13 @@ factor_break_even_server <- function(id) {
       total_w <- sum(x[, 1])
       c(list(factors = f, sites = s, weights = x[, 1], scores = x[, -1, drop = FALSE],
              note = if (min(abs(total_w - c(1, 100))) > 1e-6)
-               paste0("The weights add up to ", fmt_num(total_w, 4), ", not 1 (or 100). They were divided by their sum.")),
+               paste0("The weights add up to ", num_text(total_w, 4), ", not 1 (or 100). They were divided by their sum.")),
         factor_rating(x[, 1], x[, -1, drop = FALSE]))
     })
     output$rating_summary <- render_summary(rating, function(r) {
       best <- r$sites[r$rank == 1]
       paste0(if (length(best) > 1) paste("Sites", paste(best, collapse = " and "), "are tied for the best score, ") else
-        paste("Choose", best, "- it has the highest weighted score, "), fmt_num(max(r$total)), ".")
+        paste("Choose", best, "- it has the highest weighted score, "), num_text(max(r$total)), ".")
     })
     output$rating_note <- renderUI(note_box(quiet(rating)$note))
     rating_table <- function(r) {
@@ -170,20 +170,20 @@ factor_break_even_server <- function(id) {
            cross = break_even_crossovers(x[, 1], x[, 2]), ranges = break_even_ranges(x[, 1], x[, 2]))
     })
     output$be_summary <- render_summary(be, function(r) {
-      best <- r$sites[r$cost <= min(r$cost) + 1e-9]
-      paste0("For a volume of ", fmt_num(r$V), " units the cheapest site is ", paste(best, collapse = " or "),
-             ", with a total cost of ", fmt_num(min(r$cost)), ".")
+      best <- r$sites[is_lowest(r$cost)]
+      paste0("For a volume of ", units_text(r$V), " the cheapest site is ", paste(best, collapse = " or "),
+             ", with a total cost of ", num_text(min(r$cost)), ".")
     })
     volume_table <- function(r) {
       o <- order(r$cost)
       data.frame(Site = r$sites, "Fixed cost" = r$F, "Variable cost" = r$v * r$V, "Total cost" = r$cost, check.names = FALSE)[o, ]
     }
-    range_table <- function(r) data.frame("Volume from" = r$ranges$from, "Volume to" = ifelse(is.finite(r$ranges$to), fmt_num(r$ranges$to), "and above"),
-                                          "Cheapest site" = r$sites[r$ranges$site], check.names = FALSE)
+    range_table <- function(r) data.frame("Volume from" = r$ranges$from, "Volume to" = ifelse(is.finite(r$ranges$to), num_text(r$ranges$to), "and above"),
+                                          "Cheapest site" = vapply(r$ranges$sites, function(k) paste(r$sites[k], collapse = " or "), ""), check.names = FALSE)
     cross_table <- function(r) data.frame("Site 1" = r$sites[r$cross$pairs[, 1]], "Site 2" = r$sites[r$cross$pairs[, 2]],
                                           "Crossover volume" = r$cross$volume, "Total cost there" = r$cross$cost, check.names = FALSE)
     output$volume_table <- renderUI({
-      r <- quiet(be); t <- volume_table(r); result_table(t, marks = mark_rows(t, t[["Total cost"]] <= min(r$cost) + 1e-9))
+      r <- quiet(be); t <- volume_table(r); result_table(t, marks = mark_rows(t, is_lowest(t[["Total cost"]])))
     })
     output$range_table <- renderUI(result_table(range_table(quiet(be))))
     output$cross_table <- renderUI({
@@ -192,7 +192,7 @@ factor_break_even_server <- function(id) {
     })
     output$be_plot <- renderPlot({
       r <- quiet(be); n <- length(r$sites)
-      cols <- app_colors$series[(seq_len(n) - 1) %% 8 + 1]
+      cols <- many_colors(n)
       xmax <- 1.25 * max(r$V, r$cross$volume, 1, na.rm = TRUE)
       top <- max(r$F + r$v * xmax)
       plot_setup(mar = c(4, 6, 2.6, 1))
@@ -200,12 +200,14 @@ factor_break_even_server <- function(id) {
       title(ylab = "Total cost", line = 4.6)
       for (i in seq_len(n)) lines(c(0, xmax), r$F[i] + r$v[i] * c(0, xmax), col = cols[i], lwd = 2.2)
       abline(v = r$V, col = app_colors$ink_2, lty = 3)
-      text(r$V, 0, paste0(" V = ", fmt_num(r$V)), adj = c(0, 0), cex = 0.8, col = app_colors$ink_2)
+      place <- text_beside(r$V, 0.03 * top, paste("V =", num_text(r$V)))
       points(r$cross$volume, r$cross$cost, pch = 21, bg = "#ffffff", col = app_colors$ink, cex = 1.2, lwd = 1.5)
-      text(r$cross$volume, r$cross$cost, fmt_num(r$cross$volume, 0), pos = 1, cex = 0.75, col = app_colors$ink_2)
+      shown <- which(!is.na(r$cross$volume) & !duplicated(signif(cbind(r$cross$volume, r$cross$cost), 9)))
+      shown <- shown[order(!r$cross$volume[shown] %in% r$ranges$from)]                                          # break-even points first
+      if (length(shown)) point_labels(r$cross$volume[shown], r$cross$cost[shown], num_text(r$cross$volume[shown], 0), size = 1.2, below = TRUE, taken = place)
       best <- which.min(r$cost); points(r$V, r$cost[best], pch = 21, bg = cols[best], col = app_colors$ink, cex = 1.6)
-      plot_legend(r$sites, cols, ncol = min(n, 4))
-    }, bg = app_colors$plot_bg, res = 96)
+      plot_legend(short_name(r$sites), cols)
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
     output$be_download <- download_excel("break_even", function() {
       r <- be()
       list(`At the volume` = volume_table(r), `Cheapest site` = range_table(r), Crossovers = cross_table(r))

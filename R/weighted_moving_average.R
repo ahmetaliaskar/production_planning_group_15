@@ -4,6 +4,7 @@
 #
 # F_t = w_1 D_{t-1} + w_2 D_{t-2} + ... + w_N D_{t-N}
 #   w_1 is the weight of the most recent period, w_i >= 0, sum(w_i) = 1
+#   Typed weights that do not add up to 1 (e.g. 3, 2, 1) are divided by their sum.
 # The forecast for every future period is the last WMA value.
 # Best weights: every combination on a grid (step 0.05, or 0.1 for N = 5)
 # is tried and the one with the smallest MAD / MSE / MAPE is kept.
@@ -38,12 +39,6 @@ weight_grid <- function(N, step) {
   as.data.frame(g)
 }
 
-# Reads "0.5, 0.3, 0.2" into a numeric vector.
-parse_weights <- function(text) {
-  parts <- strsplit(gsub(";", ",", text), ",")[[1]]
-  suppressWarnings(as.numeric(trimws(parts)))
-}
-
 
 # ---------------------------------------------------------------------
 # 2) SCREEN (UI)
@@ -73,20 +68,20 @@ weighted_moving_average_server <- function(id) {
     # The whole calculation for data d and horizon h (also used for the hold-out test)
     compute <- function(d, h) {
       n <- length(d)
-      search <- NULL
+      search <- NULL; typed <- ""
       if (input$mode == "manual") {
-        w <- parse_weights(input$weights)
-        validate(need(length(w) >= 1 && all(!is.na(w)),
-                      "Type the weights as numbers separated by commas."),
-                 need(all(w >= 0), "Weights cannot be negative."),
-                 need(abs(sum(w) - 1) < 1e-6,
-                      paste0("The weights must add up to 1 (now ", sum(w), ").")),
+        w <- number_list(input$weights)
+        validate(need(length(w) >= 1 && !anyNA(w) && all(w <= largest_number),
+                      "Type the weights as numbers separated by commas."))
+        validate(need(all(w >= 0), "Weights cannot be negative."),
+                 need(sum(w) > 0, "At least one weight must be larger than 0."),
                  need(length(w) < n, "Too many weights for this data."))
+        if (abs(sum(w) - 1) > 1e-6)
+          typed <- paste0(" - typed: ", paste(w, collapse = ", "), "; divided by their sum ", number_text(signif(sum(w), 6)))
+        w <- w / sum(w)
       } else {
-        req(input$N)
-        N <- as.integer(input$N)
-        validate(need(N >= 2 && N <= 5, "N must be between 2 and 5."),
-                 need(N < n, "N must be smaller than the number of observations."))
+        N <- check_whole(input$N, "N", 2, 5)
+        validate(need(N < n, "N must be smaller than the number of observations."))
         step <- if (N <= 4) 0.05 else 0.1
         grid <- weight_grid(N, step)
         search <- search_parameters(
@@ -99,7 +94,7 @@ weighted_moving_average_server <- function(id) {
       w <- unname(w); N <- length(w)
       F <- weighted_moving_average_forecast(d, w)
       list(method  = paste0("Weighted moving average, weights = (",
-                            paste(round(w, 3), collapse = ", "), ")"),
+                            paste(round(w, 3), collapse = ", "), ")", typed),
            d = d, fitted = F[1:n],
            future  = rep(F[n + 1], h),
            periods = (N + 1):n,

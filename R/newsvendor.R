@@ -22,15 +22,19 @@ newsvendor_costs <- function(c, r, v, g = 0) {
   list(co = co, cu = cu, ratio = cu / (cu + co))
 }
 
+# z with P(Z <= z) = critical ratio. The smaller tail is used: a ratio of 1 - 1e-20 would
+# be rounded to 1, which has no z value.
+newsvendor_z <- function(k) if (k$cu < k$co) qnorm(k$cu / (k$cu + k$co)) else qnorm(k$co / (k$cu + k$co), lower.tail = FALSE)
+
 # Expected units short and left over when Q units are available.
 expected_normal <- function(Q, mean, sd) {
   z <- (Q - mean) / sd
-  short <- sd * (dnorm(z) - z * (1 - pnorm(z)))
+  short <- max(0, sd * (dnorm(z) - z * pnorm(z, lower.tail = FALSE)))
   c(short = short, left = Q - mean + short)
 }
 expected_discrete <- function(Q, x, f) c(short = sum(pmax(x - Q, 0) * f), left = sum(pmax(Q - x, 0) * f))
 
-newsvendor_discrete_q <- function(x, f, ratio) x[which(cumsum(f) >= ratio - 1e-9)[1]]
+newsvendor_discrete_q <- function(x, f, ratio) x[which(cumsum(f) >= ratio - 1e-12)[1]]
 
 # Demand table -> probabilities. Accepts probabilities (sum 1), percentages
 # (sum 100) or frequencies (whole numbers, e.g. "sold on 5 days").
@@ -39,8 +43,8 @@ demand_distribution <- function(x, f) {
   validate(need(total > 0, "Enter the probabilities of the demand values."))
   note <- NULL
   if (abs(total - 1) > 0.001 && abs(total - 100) > 0.1) {
-    validate(need(all(f == round(f)), paste0("The probabilities add up to ", fmt_num(total, 4), "; they must add up to 1.")))
-    note <- paste0("The second column adds up to ", fmt_num(total), ", so it was read as frequencies (number of periods) and divided by the total.")
+    validate(need(all(f == round(f)), paste0("The probabilities add up to ", num_text(total, 4), "; they must add up to 1.")))
+    note <- paste0("The second column adds up to ", num_text(total), ", so it was read as frequencies (number of periods) and divided by the total.")
   }
   g <- tapply(f / total, x, sum)               # equal demand values are added together
   list(x = as.numeric(names(g)), f = as.numeric(g), note = note)
@@ -125,7 +129,7 @@ newsvendor_server <- function(id) {
                need(k$cu > 0, "The selling price (plus the penalty) must be larger than the unit cost; otherwise it is best to order nothing."))
       if (input$dist == "normal") {
         mu <- check_number(input$mu, "The mean demand"); sd <- check_number(input$sigma, "The standard deviation")
-        z <- qnorm(k$ratio); exact <- mu + z * sd; Q <- max(0, ceil_units(exact))
+        z <- newsvendor_z(k); exact <- mu + z * sd; Q <- max(0, ceil_units(exact))
         d <- list(mu = mu, sd = sd, z = z, F = pnorm((Q - mu) / sd), expected = function(q) expected_normal(q, mu, sd))
       } else {
         m <- drop_empty_rows(tab$values())
@@ -143,31 +147,33 @@ newsvendor_server <- function(id) {
     })
 
     output$summary <- render_summary(result, function(r) paste0(
-      if (r$order > 0) paste0("Order ", fmt_num(r$order), " units once, before the period starts") else
-        paste0("Order nothing: the starting inventory of ", fmt_num(r$u), " units is enough (Q* = ", fmt_num(r$Q), ")"),
-      if (r$order > 0 && r$u > 0) paste0(" (Q* = ", fmt_num(r$Q), " minus the ", fmt_num(r$u), " units in stock)"),
-      "; the expected cost of this policy is ", fmt_num(r$cost_o + r$cost_u), "."))
+      if (r$order > 0) paste0("Order ", units_text(r$order), " once, before the period starts") else
+        if (r$u > 0) paste0("Order nothing: the starting inventory of ", units_text(r$u), " is enough (Q* = ", num_text(r$Q), ")") else "Order nothing (Q* = 0)",
+      if (r$order > 0 && r$u > 0) paste0(" (Q* = ", num_text(r$Q), " minus the ", units_text(r$u), " in stock)"),
+      "; the expected cost of this policy is ", num_text(r$cost_o + r$cost_u), "."))
     output$note <- renderUI({
       r <- quiet(result)
       if (r$normal && r$Q > r$exact + 1e-6)
-        note_box(paste0("Exact Q* = ", fmt_num(r$exact), "; it is rounded up to ", fmt_num(r$Q), " whole units."))
+        note_box(paste0("Exact Q* = ", num_text(r$exact), "; it is rounded up to ", num_text(r$Q), " whole unit", if (r$Q != 1) "s", ".",
+                        if (r$u <= floor(r$exact)) rounding_note(r$exact, r$level, function(q) { e <- r$expected(q); r$co * e[["left"]] + r$cu * e[["short"]] },
+                                                                 "would have an expected cost of")))
       else note_box(r$note)
     })   
     output$kpis <- renderUI({
       r <- quiet(result)
       div(class = "kpi-row",
-          kpi_tile("Optimal quantity Q*", fmt_num(r$Q), "units"), kpi_tile("Units to order", fmt_num(r$order), paste("starting inventory", fmt_num(r$u))),
-          kpi_tile("Critical ratio", fmt_num(r$ratio, 4)), kpi_tile("Expected cost", fmt_num(r$cost_o + r$cost_u), "overage + underage"))
+          kpi_tile("Optimal quantity Q*", num_text(r$Q), if (r$normal) "rounded up to whole units" else "units"), kpi_tile("Units to order", num_text(r$order), paste("starting inventory", num_text(r$u))),
+          kpi_tile("Critical ratio", num_text(r$ratio, 4)), kpi_tile("Expected cost", num_text(r$cost_o + r$cost_u), "overage + underage"))
     })
     results <- function(r) data.frame(
       Result = c("Overage cost c_o", "Underage cost c_u", "Critical ratio c_u / (c_u + c_o)", if (r$normal) c("z value", "Exact Q"),
-                 "Optimal quantity Q* (whole units)", "F(Q*): probability of meeting all demand", "Starting inventory u", "Units to order",
+                 if (r$normal) "Optimal quantity Q* (rounded up to whole units)" else "Optimal quantity Q* (whole units)", "F(Q*): probability of meeting all demand", "Starting inventory u", "Units to order",
                  "Expected units left over", "Expected units short", "Expected overage cost", "Expected underage cost", "Expected total cost"),
       Value = unname(c(r$co, r$cu, r$ratio, if (r$normal) c(r$z, r$exact), r$Q, r$F, r$u, r$order, r$e[["left"]], r$e[["short"]],
                        r$cost_o, r$cost_u, r$cost_o + r$cost_u)))
     output$result_table <- renderUI(result_table(results(quiet(result)), 4))
 
-    dist_table <- function(r) data.frame(Demand = r$x, "Probability f(Q)" = round(r$f, 4), "Cumulative F(Q)" = round(cumsum(r$f), 4),
+    dist_table <- function(r) data.frame(Demand = r$x, "Probability f(Q)" = round_small(r$f, 4), "Cumulative F(Q)" = round(cumsum(r$f), 4),
                                          Decision = ifelse(r$x == r$exact, "Q*: first F(Q) \u2265 critical ratio", ""), check.names = FALSE)
     output$table_title <- renderUI(if (!quiet(result)$normal) p(class = "result-note", style = "margin-top: 18px;", "Demand distribution"))
     output$dist_table <- renderUI({
@@ -184,9 +190,9 @@ newsvendor_server <- function(id) {
         polygon(c(x[left], r$exact, x[1]), c(y[left], 0, 0), col = adjustcolor(app_colors$series[1], 0.25), border = NA)
         lines(x, y, col = app_colors$series[1], lwd = 2.5)
         lines(rep(r$exact, 2), c(0, max(y) * 1.05), col = app_colors$series[2], lwd = 2.5)
-        text(r$exact, max(y) * 1.05, paste0(" Q* = ", fmt_num(r$exact), ", rounded up to ", fmt_num(r$Q)), adj = c(0, 0.3), cex = 0.85, col = app_colors$ink, xpd = TRUE)
-        plot_legend(c("Demand distribution", paste0("Area = critical ratio ", fmt_num(r$ratio, 3)), "Q*"),
-                    c(app_colors$series[1], adjustcolor(app_colors$series[1], 0.4), app_colors$series[2]), pch = c(NA, 15, NA), lty = c(1, NA, 1), ncol = 3)
+        text_beside(r$exact, max(y) * 1.05, paste0("Q* = ", num_text(r$exact), c(paste(", rounded up to", num_text(r$Q)), "")), cex = 0.85, col = app_colors$ink)
+        plot_legend(c("Demand distribution", paste0("Area = critical ratio ", num_text(r$ratio, 3)), "Q*"),
+                    c(app_colors$series[1], adjustcolor(app_colors$series[1], 0.4), app_colors$series[2]), pch = c(NA, 15, NA), lty = c(1, NA, 1))
       } else {
         F <- cumsum(r$f); lo <- min(r$x); hi <- max(r$x); pad <- max(0.05 * (hi - lo), 0.5)
         plot_frame(c(lo - pad, hi + pad), c(0, 1.15), xlab = "Demand", ylab = "Probability")
@@ -194,10 +200,10 @@ newsvendor_server <- function(id) {
         lines(c(lo - pad, r$x, hi + pad), c(0, F, 1), type = "s", col = app_colors$series[3], lwd = 2.2)
         abline(h = r$ratio, lty = 2, col = app_colors$ink_2)
         lines(rep(r$exact, 2), c(0, F[r$x == r$exact]), col = app_colors$series[2], lwd = 1.6)
-        text(lo - pad, r$ratio, paste("critical ratio", fmt_num(r$ratio, 3)), adj = c(0, -0.5), cex = 0.8, col = app_colors$ink_2)
-        plot_legend(c("Probability f(Q)", "Cumulative F(Q)", "Q*"), app_colors$series[c(1, 3, 2)], pch = c(15, NA, 15), lty = c(NA, 1, NA), ncol = 3)
+        text(lo - pad, r$ratio, paste("critical ratio", num_text(r$ratio, 3)), adj = c(0, -0.5), cex = 0.8, col = app_colors$ink_2)
+        plot_legend(c("Probability f(Q)", "Cumulative F(Q)", "Q*"), app_colors$series[c(1, 3, 2)], pch = c(15, NA, 15), lty = c(NA, 1, NA))
       }
-    }, bg = app_colors$plot_bg, res = 96)
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
     output$download <- download_excel("newsvendor", function() {
       r <- result(); c(list(Results = results(r)), if (!r$normal) list(`Demand distribution` = dist_table(r)))
     })

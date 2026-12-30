@@ -31,7 +31,9 @@ Features for everyday use:
   then pick any dataset in any tab from its "data library" list
 - **Load example data** button and an **empty Excel template** in every data panel
 - Drag and drop a file onto the left panel or onto the "Drop a file here" card
-- Data check: text cells, empty rows, gaps (filled by interpolation), negative and zero values are reported
+- Data check: text cells, empty rows, gaps (filled by interpolation), a "Total" row, dates out of order,
+  negative and zero values, and numbers that can be read in two ways (1.280) are reported
+- A wrong or missing input gives one clear warning at the top of the results
 - Period names / dates from the file are used on the charts and tables
 - **Hold-out test**: hide the last k periods to measure the real forecast accuracy (also in Compare Methods)
 - Results download as **Excel (.xlsx)** with several sheets
@@ -78,4 +80,4 @@ Tip: load the whole `data/` folder in the **Data Library** tab with "Add a whole
 - Inventory planning: item code, annual demand and unit cost; the other columns are optional.
   An item list uploaded in one Inventory Planning tab is used by all of them.
 - Facility layout and location: type in the tables or paste a block copied from Excel.
-- csv files saved by a Turkish Excel (";" separator, "," decimals) are also accepted.
+- csv files can be separated by commas, semicolons (Turkish Excel) or tabs; 1,234.5 and 1.234,5 are both read.

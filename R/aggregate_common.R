@@ -57,6 +57,7 @@ aggregate_data_ui <- function(id) {
       selectInput(ns("demand_col"), "Demand forecast column", choices = NULL),
       selectInput(ns("days_col"), "Working days column", choices = NULL),
       textInput(ns("names"), "Period names (comma separated, you can edit them)"),
+      uiOutput(ns("names_note")),
 
       h4("2. Costs"),
       numericInput(ns("c_hire"), "Hiring cost per worker (c_H)", value = 500, min = 0),
@@ -81,8 +82,8 @@ aggregate_data_ui <- function(id) {
       ),
       conditionalPanel("input.k_mode == 'past'", ns = ns,
         numericInput(ns("past_units"), "Units produced", value = 245, min = 0),
-        numericInput(ns("past_workers"), "Number of workers", value = 76, min = 1),
-        numericInput(ns("past_days"), "Working days", value = 22, min = 1),
+        numericInput(ns("past_workers"), "Number of workers", value = 76, min = 0),
+        numericInput(ns("past_days"), "Working days", value = 22, min = 0),
         helpText("K = units produced / (workers x working days)")
       )
     ),
@@ -103,18 +104,26 @@ aggregate_data_server <- function(id) {
 
     data_rv <- reactiveVal(NULL)
     lib <- data_library(session)
+    boxes <- c("The hiring cost" = "c_hire", "The firing cost" = "c_fire", "The holding cost" = "c_hold",
+               "The regular time cost" = "c_reg", "The overtime cost" = "c_ot", "The idle time cost" = "c_idle",
+               "The subcontracting cost" = "c_sub", "The starting workforce" = "W0",
+               "The starting inventory" = "I0", "The required ending inventory" = "IT")
+    # an empty box counts as 0; this note tells the user
+    empty_boxes <- function() {
+      empty <- vapply(boxes, function(id) !is.null(input[[id]]) && is.na(input[[id]]), TRUE)
+      if (any(empty)) paste0("Empty boxes count as 0: ", paste(sub("^The ", "", names(boxes)[empty]), collapse = ", "), ".")
+    }
 
     # a file uploaded here goes into the library (all its sheets) and is selected
     observeEvent(input$file, {
       res <- tryCatch(library_add_files(session, input$file), error = function(e) e)
       if (inherits(res, "error") || length(res$added) == 0) {
-        showNotification(if (inherits(res, "error")) conditionMessage(res) else "The file could not be read.",
-                         type = "error")
+        showNotification(library_problem(res), type = "error")
         return()
       }
       data_rv(lib()[[res$added[1]]])
-      updateSelectInput(session, "dataset", choices = c("(choose a dataset)" = "", names(lib())),
-                        selected = res$added[1])
+      # after the flush: by then the list has been updated by the observer of lib() below
+      session$onFlushed(function() updateSelectInput(session, "dataset", selected = res$added[1]))
     })
     # the example of this tab: Densepack with its costs (see example_aggregate_scenarios())
     observeEvent(input$example, {
@@ -169,7 +178,16 @@ aggregate_data_server <- function(id) {
       showNotification(paste0("Loaded: ", sc$label, ". The data and costs are in the 'Data and Costs' tab."),
                        type = "message", duration = 6)
     }, ignoreInit = TRUE)
-    data <- reactive({ req(data_rv()); data_rv() })
+    # The chosen data with its periods in time order; the user is told if the rows were moved.
+    data <- reactive({
+      df <- req(data_rv()); name <- label_column_candidates(df)$labels
+      if (length(name) == 0) return(df)
+      label <- as_text(df[[name[1]]]); period <- !is_total(label)
+      time <- time_order(label[period]); notes <- c(attr(df, "notes"), time$note)
+      if (!is.null(time$order)) df <- df[c(which(period)[time$order], which(!period)), , drop = FALSE]
+      attr(df, "notes") <- notes
+      df
+    })
 
     output$template <- downloadHandler(
       filename = function() "aggregate_planning_template.xlsx",
@@ -186,10 +204,10 @@ aggregate_data_server <- function(id) {
     # Guess the columns when a file is uploaded
     observeEvent(data(), {
       df <- data()
-      nums <- numeric_columns(df)
+      nums <- numeric_columns(df, 2)
       texts <- setdiff(names(df), nums)
       demand <- guess_column(nums, c("demand", "forecast", "talep"))
-      days <- guess_column(nums, c("day", "gun"), exclude = demand)
+      days <- guess_column(nums, c("day", "gun", "g\u00fcn"), exclude = demand)
       name <- if (length(texts) > 0) texts[1] else names(df)[1]
       updateSelectInput(session, "name_col", choices = names(df), selected = name)
       updateSelectInput(session, "demand_col", choices = nums, selected = demand)
@@ -199,8 +217,9 @@ aggregate_data_server <- function(id) {
     # Fill the editable period names from the chosen column
     observeEvent(list(data(), input$name_col), {
       req(input$name_col %in% names(data()))
-      updateTextInput(session, "names",
-                      value = paste(as.character(data()[[input$name_col]]), collapse = ", "))
+      nm <- gsub(" *, *", " ", as_text(data()[[input$name_col]]))      # a comma separates the names in the box
+      nm[is.na(nm)] <- ""
+      updateTextInput(session, "names", value = paste(nm[!is_total(nm)], collapse = ", "))
     })
 
     K <- reactive({
@@ -213,31 +232,38 @@ aggregate_data_server <- function(id) {
 
     ap <- reactive({
       df <- data()
+      validate(need(length(numeric_columns(df, 2)) >= 2,
+                    "The file needs a demand column and a working days column with numbers, and at least 2 periods."))
       req(input$demand_col %in% names(df), input$days_col %in% names(df))
+      validate(need(input$demand_col != input$days_col, "The demand and the working days are read from the same column: choose two different columns."))
       D <- as_number(df[[input$demand_col]])
       n <- as_number(df[[input$days_col]])
-      keep <- !is.na(D) & !is.na(n)
+      label <- if (isTRUE(input$name_col %in% names(df))) as_text(df[[input$name_col]]) else rep(NA_character_, nrow(df))
+      # empty rows and a "Total" row are ignored; a period with only one of the two numbers is an error
+      keep <- !(is_blank(df[[input$demand_col]]) & is_blank(df[[input$days_col]])) & !is_total(label)
+      bad <- which(keep & (is.na(D) | is.na(n)))
+      if (length(bad))
+        validate(paste0("Row ", bad[1], if (!is_blank(label[bad[1]])) paste0(" (", label[bad[1]], ")"), ": the ",
+                        if (is.na(D[bad[1]])) "demand" else "number of working days", " is missing or is not a number."))
       D <- D[keep]; n <- n[keep]
       Tn <- length(D)
       validate(need(Tn >= 2, "At least 2 periods are needed."),
+               need(all(D >= 0), "The demand cannot be negative."),
                need(all(n > 0), "Working days must be positive."),
                need(!is.na(K()), "K cannot be computed: the units produced, the number of workers and the working days of the past data must be larger than 0."),
                need(is.na(K()) || K() > 0, "K must be positive."),
-               need(all(D >= 0), "The demand cannot be negative."),
-               need(all(vapply(c("c_hire", "c_fire", "c_hold", "c_reg", "c_ot", "c_idle", "c_sub"),
-                               function(i) num(input[[i]]) >= 0, logical(1))), "The costs cannot be negative."),
-               need(num(input$W0) >= 0 && num(input$I0) >= 0 && num(input$IT) >= 0,
-                    "The starting workforce and the starting and ending inventories cannot be negative."))
-      nm <- trimws(strsplit(input$names, ",")[[1]])
-      if (length(nm) != Tn) {
-        nm <- if (input$name_col %in% names(df)) as.character(df[[input$name_col]])[keep]
-              else paste("Period", 1:Tn)
-      }
+               need(all(c(D, n, K()) <= largest_number, na.rm = TRUE), "The demand, the working days or K is too large."))
+      # typed names are used if there is one for every period; every period gets a name of its own
+      typed_nm <- trimws(strsplit(paste0(input$names, " "), ",")[[1]])
+      nm <- if (length(typed_nm) == Tn) typed_nm else label[keep]
+      nm[is_blank(nm)] <- paste("Period", which(is_blank(nm)))
+      nm <- unique_names(nm)
+      for (i in seq_along(boxes)) check_number(num(input[[boxes[i]]]), names(boxes)[i], zero_ok = TRUE)
       I0 <- num(input$I0); IT <- num(input$IT)
       Dnet <- D
       Dnet[1] <- Dnet[1] - I0
       Dnet[Tn] <- Dnet[Tn] + IT
-      list(periods = nm, D = D, days = n, Dnet = Dnet, K = K(),
+      list(periods = nm, typed_names = length(typed_nm), D = D, days = n, Dnet = Dnet, K = K(),
            W0 = num(input$W0), I0 = I0, IT = IT,
            costs = list(hire = num(input$c_hire), fire = num(input$c_fire),
                         hold = num(input$c_hold), reg = num(input$c_reg),
@@ -245,13 +271,25 @@ aggregate_data_server <- function(id) {
                         sub = num(input$c_sub)))
     })
 
-    output$data_kpis <- renderUI({
+    output$names_note <- renderUI({
       a <- tryCatch(ap(), error = function(e) NULL)
-      div(class = "kpi-row",
-          kpi_tile("K (units / worker / day)", fmt_num(K(), 5)),
-          kpi_tile("Periods", if (is.null(a)) "-" else length(a$Dnet)),
-          kpi_tile("Total net demand", if (is.null(a)) "-" else fmt_num(sum(a$Dnet), 0)),
-          kpi_tile("Starting workforce", fmt_num(num(input$W0), 0)))
+      if (is.null(a) || !isTruthy(input$names) || a$typed_names == length(a$D)) return(NULL)
+      helpText(paste0("The box has ", count_text(a$typed_names, "name"), " for ", length(a$D), " periods, so the names in the file are used."))
+    })
+
+    output$data_kpis <- renderUI({
+      if (is.null(data_rv()))
+        return(empty_state("Drop the demand file here", "Columns: period, demand, working days - or use 'Load example data'."))
+      a <- tryCatch(ap(), error = function(e) e)
+      ready <- !inherits(a, "error")
+      tagList(
+        if (!ready) warning_box(a),
+        note_box(c(if (!is.null(data_rv())) attr(data(), "notes"), empty_boxes())),
+        div(class = "kpi-row",
+          kpi_tile("K (units / worker / day)", if (is.na(K()) || K() >= 0.001) fmt_num(K(), 5) else number_text(signif(K(), 4))),
+          kpi_tile("Periods", if (ready) length(a$Dnet) else "-"),
+          kpi_tile("Total net demand", if (ready) fmt_num(sum(a$Dnet), 0) else "-"),
+          kpi_tile("Starting workforce", fmt_num(num(input$W0), 0))))
     })
 
     output$download <- downloadHandler(
@@ -272,12 +310,12 @@ aggregate_data_server <- function(id) {
       })
 
     output$data_table <- renderTable({
-      a <- ap()
+      a <- ap(); units <- a$K * a$days
       data.frame(Period = a$periods, "Demand forecast" = a$D,
                  "Working days" = a$days, "Net demand D'" = a$Dnet,
-                 "Units per worker (K n_t)" = round(a$K * a$days, 3),
+                 "Units per worker (K n_t)" = formatC(units, digits = decimals(units), format = "f"),
                  "Cum. net demand" = cumsum(a$Dnet), check.names = FALSE)
-    })
+    }, align = "lrrrrr")
 
     output$demand_plot <- renderPlot({
       a <- ap()
@@ -286,11 +324,13 @@ aggregate_data_server <- function(id) {
       bp <- barplot(a$Dnet, plot = FALSE)
       plot_frame(range(bp) + c(-0.7, 0.7), yr, ylab = "Units", xaxt = "n",
                  main = "Net demand by period")
-      barplot(a$Dnet, names.arg = a$periods, col = app_colors$series[1], border = app_colors$plot_bg,
-              add = TRUE, axes = FALSE, width = 1, space = 0.2, cex.names = 0.85,
-              col.axis = app_colors$ink_2)
-      text(bp, a$Dnet, fmt_num(a$Dnet, 0), pos = 3, cex = 0.78, col = app_colors$ink_2, xpd = TRUE)
-    }, bg = app_colors$plot_bg, res = 96)
+      barplot(a$Dnet, col = app_colors$series[1], border = app_colors$plot_bg,
+              add = TRUE, axes = FALSE, width = 1, space = 0.2)
+      bottom_axis(as.vector(bp), a$periods, ticks = FALSE)
+      # the values are written above the bars if they fit next to each other
+      if (max(strwidth(fmt_num(a$Dnet, 0), cex = 0.78)) < 1.15)
+        text(bp, a$Dnet, fmt_num(a$Dnet, 0), pos = 3, cex = 0.78, col = app_colors$ink_2, xpd = TRUE)
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
     ap
   })
@@ -309,6 +349,10 @@ ap_require <- function(ap) {
   res
 }
 
+# Shown on the plan tabs before any demand data has been entered.
+ap_empty_state <- function() empty_state("Drop the demand file here",
+  "or click to choose it - it is loaded into the 'Data and Costs' tab.", aggregate = TRUE)
+
 # Total units a plan makes available in each period (own production + subcontracting).
 ap_plan_production <- function(plan) {
   plan[["Regular production"]] + plan$Overtime + plan$Subcontract
@@ -325,10 +369,10 @@ ap_build_plan <- function(ap, W, O = 0, U = 0, S = 0) {
   Tn <- length(ap$Dnet)
   full <- function(x) if (length(x) == 1) rep(x, Tn) else x
   W <- full(W); O <- full(O); U <- full(U); S <- full(S)
-  # remove round-off from the LP solver (e.g. 2.8e-11 instead of 0, 300.0000001 instead of 300)
-  tidy <- function(x) { x[abs(x) < 1e-6] <- 0; r <- round(x); x[abs(x - r) < 1e-6] <- r[abs(x - r) < 1e-6]; x }
-  W <- tidy(W); O <- tidy(O); U <- tidy(U); S <- tidy(S)
   per_worker <- ap$K * ap$days
+  # remove round-off from the LP solver (e.g. 2.8e-11 instead of 0, 300.0000001 instead of 300)
+  tidy <- function(x, limit = 1e-6) { near <- abs(x - round(x)) < limit; x[near] <- round(x)[near]; x }
+  W <- tidy(W, worker_round_off(per_worker)); O <- tidy(O); U <- tidy(U); S <- tidy(S)
   regular <- per_worker * W - U
   produced <- regular + O + S
   dW <- diff(c(ap$W0, W))
@@ -362,9 +406,17 @@ ap_costs <- function(plan, ap) {
 }
 
 # TRUE if some period's cumulative production is below its cumulative net demand.
-ap_shortage <- function(plan) any(plan[["Cum. production"]] < plan[["Cum. net demand"]] - 1e-6)
+ap_shortage <- function(plan) {
+  demand <- plan[["Cum. net demand"]]
+  any(plan[["Cum. production"]] < demand - 1e-6 - 1e-9 * abs(demand))
+}
 
-is_whole <- function(x) all(abs(x - round(x)) < 1e-6)
+# Whole workers. A difference below 0.000001 workers is round-off (300.0000001 workers).
+# The limit is smaller if one worker makes more than 1,000 units, because then a tiny
+# part of a worker can already cover the demand of a period.
+worker_round_off <- function(units) 1e-6 / pmax(1, units / 1000)
+whole_workers <- function(W, units) ceiling(W - worker_round_off(units))       # rounded up
+is_whole <- function(W, units = 1) all(abs(W - round(W)) < worker_round_off(units))
 
 
 # ---------------------------------------------------------------------
@@ -398,7 +450,7 @@ ap_display_plan <- function(plan) {
     if (all(abs(plan[[col]]) < 1e-9)) plan[[col]] <- NULL
   }
   num <- vapply(plan, is.numeric, logical(1))
-  plan[num] <- lapply(plan[num], function(x) round(x, 2))
+  plan[num] <- lapply(plan[num], function(x) round(x, 2) + 0)        # + 0: shows 0 instead of -0
   plan
 }
 
@@ -410,7 +462,7 @@ plot_cumulative <- function(plans, a) {
   yr <- range(ys); yr[2] <- yr[2] + 0.05 * diff(yr)
   plot_setup(mar = c(4, 5.2, 2.6, 1))
   plot_frame(c(0, Tn), yr, xlab = "", ylab = "Cumulative units", xaxt = "n")
-  axis(1, at = 0:Tn, labels = c("Start", a$periods), lwd = 0, lwd.ticks = 1)
+  bottom_axis(0:Tn, c("Start", a$periods))
   lines(0:Tn, c(0, cumsum(a$Dnet)), col = app_colors$ink_2, lwd = 2.5)
   points(0:Tn, c(0, cumsum(a$Dnet)), pch = 16, col = app_colors$ink_2, cex = 0.9)
   for (i in seq_along(plans)) {
@@ -418,9 +470,9 @@ plot_cumulative <- function(plans, a) {
     lines(0:Tn, y, col = cols[i], lwd = 2, lty = if (i == 1) 1 else 2)
     points(0:Tn, y, pch = 21, bg = cols[i], col = app_colors$plot_bg, cex = 1.2, lwd = 1.2)
   }
-  plot_legend(c("Cumulative net demand", paste("Cumulative production -", names(plans))),
+  plot_legend(if (plot_is_narrow()) c("Net demand", names(plans)) else c("Cumulative net demand", paste("Cumulative production -", names(plans))),
               c(app_colors$ink_2, cols[seq_along(plans)]),
-              lty = c(1, 1, 2)[seq_len(length(plans) + 1)], horiz = FALSE)
+              lty = c(1, 1, 2)[seq_len(length(plans) + 1)], stacked = TRUE)
 }
 
 # `extra_sheets`: optional function returning a named list of extra Excel sheets.
@@ -428,14 +480,10 @@ render_ap_results <- function(output, ap, result, extra_sheets = NULL) {
   output$headline <- renderText(result()$title)
 
   output$kpis <- renderUI({
-    a <- tryCatch(ap(), error = function(e) NULL)
-    if (is.null(a)) {
-      return(empty_state("Drop the demand file here",
-                         "or click to choose it - it is loaded into the 'Data and Costs' tab.",
-                         aggregate = TRUE))
-    }
-    r <- tryCatch(result(), error = function(e) NULL)
-    if (is.null(r)) return(NULL)                          # the message is shown below
+    a <- tryCatch(ap(), error = function(e) e)
+    if (inherits(a, "error") && !nzchar(conditionMessage(a))) return(ap_empty_state())
+    r <- tryCatch(result(), error = function(e) e)
+    if (inherits(r, "error")) return(warning_box(r))
     tiles <- lapply(names(r$plans), function(nm) {
       p <- r$plans[[nm]]
       kpi_tile(paste("Total cost -", nm), fmt_num(ap_costs(p, a)[["Total"]]),
@@ -451,7 +499,7 @@ render_ap_results <- function(output, ap, result, extra_sheets = NULL) {
     short <- vapply(r$plans, ap_shortage, logical(1))
     IT <- ap()$IT
     paste(c(r$note,
-            if (IT > 0) paste0("The inventory of the last period includes the required ending inventory of ", fmt_num(IT), " units."),
+            if (IT > 0) paste0("The inventory of the last period includes the required ending inventory of ", units_text(IT), "."),
             if (any(short)) "Warning: inventory becomes negative (shortage) in some periods."),
           collapse = " ")
   })
@@ -459,7 +507,7 @@ render_ap_results <- function(output, ap, result, extra_sheets = NULL) {
   output$cum_plot <- renderPlot({
     r <- result(); a <- ap()
     plot_cumulative(r$plans, a)
-  }, bg = app_colors$plot_bg, res = 96)
+  }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
   output$cost_table <- renderTable({
     r <- result(); a <- ap()
@@ -502,7 +550,7 @@ render_ap_results <- function(output, ap, result, extra_sheets = NULL) {
 # The original plan and, if workers are fractional, the whole-worker plan.
 ap_with_rounding <- function(original, rounded_fn) {
   W <- original$Workers
-  if (is_whole(W)) {
+  if (is_whole(W, original[["Units per worker"]])) {
     list(plans = list("Original" = original),
          note = "The number of workers is already a whole number in every period.")
   } else {

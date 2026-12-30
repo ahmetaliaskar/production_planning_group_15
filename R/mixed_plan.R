@@ -28,7 +28,7 @@ mixed_plan_workers <- function(ap, change_periods, round_up = FALSE) {
     idx <- starts[b]:ends[b]
     need <- (cumsum(ap$Dnet[idx]) - inv) / cumsum(per_worker[idx])
     w <- max(0, need)
-    if (round_up) w <- ceiling(w - 1e-9)
+    if (round_up) w <- whole_workers(w, sum(per_worker[idx]))
     W[idx] <- w
     inv <- inv + sum(per_worker[idx] * w - ap$Dnet[idx])
   }
@@ -58,18 +58,29 @@ mixed_plan_server <- function(id, ap) {
   moduleServer(id, function(input, output, session) {
     ap_example_observe(input, session, "mixed")
 
-    # List the periods as check boxes when the data changes
-    observeEvent(tryCatch(ap()$periods, error = function(e) NULL), {
-      p <- ap()$periods
+    # The periods are listed as check boxes. The first period and the middle one are chosen
+    # at the start and by every example; later the choice of the user stays as long as the
+    # number of periods is the same (e.g. after another cost or period name).
+    first_choice <- function(Tn) as.character(unique(c(1, ceiling(Tn / 2) + 1)))
+    listed <- 0                                      # number of periods in the list
+    example <- ap_example_signal(session)
+    observeEvent(example(), {
+      sc <- example_aggregate_scenarios()[[example()$key]]
+      req(sc)
+      listed <<- 0
+      updateCheckboxGroupInput(session, "changes", selected = first_choice(nrow(sc$data)))
+    }, ignoreInit = TRUE)
+    on_change(function() ap()$periods, function(p) {
       Tn <- length(p)
       updateCheckboxGroupInput(session, "changes",
                                choices = setNames(as.character(1:Tn), p),
-                               selected = as.character(unique(c(1, ceiling(Tn / 2) + 1))))
+                               selected = if (Tn == listed) input$changes else first_choice(Tn))
+      listed <<- Tn
     })
 
     result <- reactive({
       a <- ap_require(ap)
-      ch <- as.integer(input$changes)
+      ch <- as.integer(input$changes); ch <- ch[ch <= length(a$periods)]
       W <- mixed_plan_workers(a, ch)
       r <- ap_with_rounding(ap_build_plan(a, W),
                             function() ap_build_plan(a, mixed_plan_workers(a, ch, round_up = TRUE)))

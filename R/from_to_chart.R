@@ -31,7 +31,7 @@ from_to_cost <- function(trips, distance, unit_cost) {
 from_to_largest <- function(C, k) {
   v <- sort(C[C > 0], decreasing = TRUE)
   if (length(v) == 0 || k < 1) return(matrix(FALSE, nrow(C), ncol(C)))
-  C >= v[min(k, length(v))] - 1e-9 & C > 0
+  C >= v[min(k, length(v))] * (1 - 1e-12) & C > 0
 }
 
 from_to_example <- function() {
@@ -108,28 +108,29 @@ from_to_chart_server <- function(id) {
       gap <- which(n > 0 & is.na(d), arr.ind = TRUE)
       if (nrow(gap) > 0) validate(paste0("The distance from ", dep[gap[1, 1]], " to ", dep[gap[1, 2]], " is missing."))
       C <- from_to_cost(n, d, check_number(input$trip_cost, "The cost per unit distance"))
-      top <- if (is.null(input$top) || is.na(input$top)) 0 else input$top
+      top <- check_whole(input$top, "The number of largest cells to highlight", 0, 1000)
       list(dep = dep, n = n, d = d, C = C, total = sum(C), top = from_to_largest(C, top))
     })
 
     output$summary <- render_summary(result, function(r) {
+      if (r$total == 0) return("Total materials handling cost is 0: every trip stays inside one department or has the distance 0.")
       w <- which(r$C == max(r$C), arr.ind = TRUE)[1, ]
-      paste0("Total materials handling cost is ", fmt_num(r$total), "; the largest part is ", r$dep[w[1]], " to ", r$dep[w[2]],
-             " (", fmt_num(max(r$C)), ", ", fmt_num(100 * max(r$C) / r$total, 1), "% of the total).")
+      paste0("Total materials handling cost is ", num_text(r$total), "; the largest part is ", r$dep[w[1]], " to ", r$dep[w[2]],
+             " (", num_text(max(r$C)), ", ", num_text(100 * max(r$C) / r$total, 1), "% of the total).")
     })
     output$kpis <- renderUI({
       r <- quiet(result)
       div(class = "kpi-row",
-          kpi_tile("Total cost", fmt_num(r$total)),
-          kpi_tile("Total trips", fmt_num(sum(r$n) - sum(diag(r$n)))),
-          kpi_tile("Largest row total", fmt_num(max(rowSums(r$C))), paste("from", r$dep[which.max(rowSums(r$C))])),
-          kpi_tile("Largest column total", fmt_num(max(colSums(r$C))), paste("to", r$dep[which.max(colSums(r$C))])))
+          kpi_tile("Total cost", num_text(r$total)),
+          kpi_tile("Total trips", num_text(sum(r$n) - sum(diag(r$n)))),
+          kpi_tile("Largest row total", num_text(max(rowSums(r$C))), if (r$total > 0) paste("from", r$dep[which.max(rowSums(r$C))])),
+          kpi_tile("Largest column total", num_text(max(colSums(r$C))), if (r$total > 0) paste("to", r$dep[which.max(colSums(r$C))])))
     })
 
     cost_table <- function(r) {
-      out <- data.frame("From / To" = c(r$dep, "Column total"), check.names = FALSE)
-      for (j in seq_along(r$dep)) out[[r$dep[j]]] <- c(r$C[, j], sum(r$C[, j]))
-      out[["Row total"]] <- c(rowSums(r$C), r$total)
+      cells <- rbind(r$C, colSums(r$C)); cells <- cbind(cells, rowSums(cells))
+      out <- data.frame(c(r$dep, "Column total"), cells)
+      names(out) <- c("From / To", r$dep, "Row total")        # by position: a department can have any name
       out
     }
     output$cost_table <- renderUI({

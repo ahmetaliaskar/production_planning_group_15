@@ -265,27 +265,153 @@ plot_setup <- function(mar = c(4, 4.6, 2.6, 1)) {
       font.main = 2, cex.main = 0.95, col.main = app_colors$ink, font.lab = 1)
 }
 
+# TRUE on a phone or in a small window (the picture is less than 5.6 inches = 540 pixels wide).
+plot_is_narrow <- function() par("din")[1] < 5.6
+
+# Numbers of an axis: 12,500 / 25 M (millions) / 3 B (billions).
+axis_numbers <- function(at) {
+  top <- max(abs(at))
+  if (top >= 1e13 || (top > 0 && top < 1e-4)) return(format(at, scientific = TRUE, digits = 3))
+  unit <- if (top >= 1e10) 1e9 else if (top >= 1e7) 1e6 else 1
+  paste0(format(at / unit, big.mark = ",", scientific = FALSE, trim = TRUE),
+         if (unit == 1e9) " B" else if (unit == 1e6) " M")
+}
+
+# Title above the plot area; a title that does not fit is written smaller.
+plot_title <- function(text, line = 1.6) {
+  room <- grconvertX(1, "nfc", "user") - par("usr")[1]
+  size <- par("cex.main") * min(1, 0.96 * room / strwidth(text, cex = par("cex.main"), font = 2))
+  title(main = text, adj = 0, line = line, cex.main = size)
+}
+
+# Name of the horizontal axis, close to the axis so that it stays inside the picture.
+plot_xlab <- function(text) title(xlab = text, line = 2.4)
+
+# Name of the vertical axis, left of its numbers (long numbers need more room).
+plot_ylab <- function(text, numbers) {
+  line_height <- par("mai")[2] / par("mar")[2]                      # in inches
+  wide <- max(strwidth(numbers, "inches", cex = par("cex.axis"))) / line_height
+  title(ylab = text, line = min(par("mar")[2] - 1.1, max(par("mgp")[1], par("mgp")[2] + wide + 0.35)))
+}
+
+# Names or numbers below the horizontal axis: every one, or every 2nd, 3rd, ... if they would
+# touch each other. Long names are cut; the ones at the two ends stay inside the picture.
+bottom_axis <- function(at, labels, cex = par("cex.axis"), ticks = TRUE) {
+  labels <- short_name(as.character(labels), 18)
+  w <- strwidth(labels, cex = cex); edge <- grconvertX(0:1, "nfc", "user")
+  x <- pmax(pmin(at, edge[2] - w / 2), edge[1] + w / 2)
+  gap <- 0.8 * strwidth("m", cex = cex)
+  for (step in seq_along(at)) {
+    show <- seq(1, length(at), by = step)
+    if (all(utils::head(x[show] + w[show] / 2, -1) + gap <= (x[show] - w[show] / 2)[-1])) break
+  }
+  if (ticks) axis(1, at = at, labels = FALSE, lwd = 0, lwd.ticks = 1)
+  mtext(labels[show], side = 1, line = par("mgp")[2], at = x[show], cex = cex * par("cex"), col = par("col.axis"), las = 1)
+}
+
 # Empty plot with light horizontal grid lines.
 plot_frame <- function(xlim, ylim, xlab = "", ylab = "", main = "", xaxt = "s") {
-  plot(NA, xlim = xlim, ylim = ylim, xlab = xlab, ylab = ylab, axes = FALSE)
-  if (nzchar(main)) title(main = main, adj = 0, line = 1.6)
-  abline(h = pretty(ylim), col = app_colors$grid, lwd = 0.8)
-  axis(2, at = pretty(ylim), lwd = 0, labels = format(pretty(ylim), big.mark = ",", scientific = FALSE))
-  if (xaxt != "n") axis(1, lwd = 0, lwd.ticks = 1)
+  plot(NA, xlim = xlim, ylim = ylim, xlab = "", ylab = "", axes = FALSE)
+  plot_xlab(xlab)
+  if (nzchar(main)) plot_title(main)
+  y <- pretty(ylim); x <- pretty(xlim); x <- x[x >= par("usr")[1] & x <= par("usr")[2]]
+  abline(h = y, col = app_colors$grid, lwd = 0.8)
+  axis(2, at = y, lwd = 0, labels = axis_numbers(y))
+  if (nzchar(ylab)) plot_ylab(ylab, axis_numbers(y))
+  if (xaxt != "n") bottom_axis(x, axis_numbers(x))
   invisible(NULL)
 }
 
-# Legend in one row above the plot area.
-# (horiz = FALSE stacks the entries in the top-left corner instead)
-plot_legend <- function(labels, cols, pch = NA, lty = 1, lwd = 2, horiz = TRUE, ncol = NULL) {
-  if (!is.null(ncol)) horiz <- FALSE
-  legend("topleft", inset = c(0, -0.02), legend = labels, col = cols, pch = pch,
-         lty = lty, lwd = lwd, horiz = horiz, cex = 0.82,
-         ncol = if (is.null(ncol)) 1 else ncol,
-         bty = if (horiz || !is.null(ncol)) "n" else "o", box.col = NA,
-         bg = adjustcolor(app_colors$plot_bg, 0.92),
-         text.col = app_colors$ink_2, x.intersp = 0.6, y.intersp = 1.1,
-         seg.len = 1.6, xpd = TRUE)
+# Legend in one row above the plot area. Entries that do not fit in one row get more
+# rows, which go up into the top margin; a very long name is written smaller. If there are
+# too many entries for the picture, the names are cut and the last entry is "+ 5 more".
+# (stacked = TRUE: one entry per row, in the top-left corner)
+plot_legend <- function(labels, cols, pch = NA, lty = 1, lwd = 2, stacked = FALSE) {
+  u <- par("usr"); n <- length(labels)
+  entries <- data.frame(label = labels, col = cols, pch = pch, lty = lty, lwd = lwd)
+  first <- function(k) if (k == n) entries else rbind(entries[seq_len(k), ], list(paste("+", n - k, "more"), NA, NA, NA, NA))
+  put <- function(e, rows, cex = 0.82, y = u[4], plot = TRUE) {
+    k <- ceiling(nrow(e) / rows); column <- ceiling(seq_len(nrow(e)) / ceiling(nrow(e) / k))
+    width <- tapply(strwidth(e$label, cex = cex), column, max) + strwidth("mm", cex = cex)
+    legend(u[1], y, legend = e$label, col = e$col, pch = e$pch, lty = e$lty, lwd = e$lwd,
+           ncol = k, cex = cex, text.width = as.vector(width),
+           bty = if (stacked) "o" else "n", box.col = NA, bg = adjustcolor(app_colors$plot_bg, 0.92),
+           text.col = app_colors$ink_2, x.intersp = 0.6, y.intersp = 1.1, seg.len = 1.6,
+           xpd = TRUE, plot = plot)$rect
+  }
+  room <- grconvertX(1, "nfc", "user") - u[1]
+  rows_of <- function(e) {
+    rows <- if (stacked) nrow(e) else 1
+    while (rows < nrow(e) && put(e, rows, plot = FALSE)$w > room) rows <- rows + 1
+    rows
+  }
+  height <- function(e) put(e, rows_of(e), plot = FALSE)$h
+  most <- grconvertY(1, "nfc", "user") - u[4] + 0.17 * (u[4] - u[3])      # the charts keep about this part free
+  if (n > 6 && height(entries) > most) {
+    entries$label <- short_name(entries$label, 14); k <- n
+    while (k > 3 && height(first(k)) > most) k <- k - 1
+    entries <- first(k)
+  }
+  rows <- rows_of(entries)
+  cex <- 0.82 * min(1, room / put(entries, rows, plot = FALSE)$w)
+  # on a wide screen there is room for the stacked legend inside the plot area
+  up <- if (stacked && !plot_is_narrow()) 0 else put(entries, rows, cex, plot = FALSE)$h - put(entries, 1, cex, plot = FALSE)$h
+  top <- min(u[4] + 0.02 * (u[4] - u[3]) + up, grconvertY(1, "nfc", "user"))
+  put(entries, rows, cex, top)
+  invisible(NULL)
+}
+
+# Text beside a vertical line at x: on its right side or, if there is no room, on its
+# left side. The first of the labels that fits is written. Returns its place in inches.
+text_beside <- function(x, y, labels, cex = 0.8, col = app_colors$ink_2) {
+  gap <- 0.6 * strwidth("n", cex = cex)
+  right <- grconvertX(1, "nfc", "user") - x - 2 * gap; left <- x - par("usr")[1] - 2 * gap
+  fits <- strwidth(labels, cex = cex) <= max(right, left)
+  label <- labels[if (any(fits)) which(fits)[1] else length(labels)]
+  on_right <- strwidth(label, cex = cex) <= right || right >= left
+  text(if (on_right) x + gap else x - gap, y, label, adj = c(if (on_right) 0 else 1, 0.3), cex = cex, col = col, xpd = TRUE)
+  side <- grconvertX(x + (if (on_right) c(0, 1) else c(-1, 0)) * (gap + strwidth(label, cex = cex)), "user", "inches")
+  invisible(c(side, grconvertY(y, "user", "inches") + c(-0.5, 1) * strheight(label, "inches", cex)))
+}
+
+# Text centred at x, moved sideways if it would leave the plot area.
+text_inside <- function(x, y, label, cex = 0.8, ...) {
+  u <- par("usr"); half <- strwidth(label, cex = cex, font = list(...)$font) / 2
+  text(max(min(x, u[2] - half), u[1] + half), y, label, cex = cex, xpd = TRUE, ...)
+}
+
+# n colors for the parts of a chart: the series colors, then lighter and darker ones.
+many_colors <- function(n) {
+  mix <- function(with, share) {
+    m <- (1 - share) * grDevices::col2rgb(app_colors$series) + share * as.vector(grDevices::col2rgb(with))
+    grDevices::rgb(t(m), maxColorValue = 255)
+  }
+  rep_len(c(app_colors$series, mix("white", 0.55), mix("black", 0.45)), n)
+}
+
+# Long names typed by the user are cut in the charts (the tables show the whole name). The
+# end stays, because names often differ there: "Production week number 16" -> "Production...er 16".
+short_name <- function(x, max = 28) {
+  end <- (max - 3) %/% 3; n <- nchar(x)
+  ifelse(n > max, paste0(substr(x, 1, max - 3 - end), "...", substr(x, n - end + 1, n)), x)
+}
+
+# Horizontal bars, the first (best) one at the top in the strong color. In a narrow
+# picture the names are above the bars, because the left margin would take all the width.
+plot_ranking <- function(names, v, main, digits = 2) {
+  n <- length(v); y <- n:1; at <- pretty(c(0, max(v))); narrow <- plot_is_narrow()
+  bar <- if (narrow) c(-0.45, -0.1) else c(-0.35, 0.35)
+  plot_setup(mar = if (narrow) c(3, 0.8, 2.6, 0.8) else c(3.5, 15, 2.6, 4))
+  plot(NA, xlim = c(0, max(v) * if (narrow) 1.3 else 1.18), ylim = c(0.5, n + 0.5), axes = FALSE, xlab = "", ylab = "")
+  plot_title(main, line = 1.2)
+  abline(v = at, col = app_colors$grid)
+  bottom_axis(at, axis_numbers(at))
+  rect(0, y + bar[1], v, y + bar[2], col = c(app_colors$series[1], rep(app_colors$bar_dim, n - 1)), border = NA)
+  if (narrow) text(0, y + 0.03, names, adj = c(0, 0), cex = 0.78, col = app_colors$ink_2)
+  else axis(2, at = y, labels = names, lwd = 0, las = 1, cex.axis = 0.82)
+  shown <- fmt_num(v, digits)                                       # 56,788,656,802 is written as 56.789 B if there is no room
+  if (any(v + 1.1 * strwidth(shown, cex = 0.78) + strwidth("m") > grconvertX(1, "nfc", "user"))) shown <- axis_numbers(signif(v, 5))
+  text(v, y + mean(bar), shown, pos = 4, cex = 0.78, col = app_colors$ink_2, xpd = TRUE)
 }
 
 
@@ -314,12 +440,34 @@ empty_state <- function(title, text, aggregate = FALSE) {
       div(class = "empty-title", title), div(text))
 }
 
+# "1 unit", "12 units", and the same for other words
+count_text <- function(n, word) { v <- num_text(n); paste0(v, " ", word, if (v != "1") "s") }
+units_text <- function(n) count_text(n, "unit")
+
 fmt_num <- function(x, digits = 2) {
   if (length(x) == 0) return("-")
   out <- vapply(x, function(v) {
-    if (is.na(v)) "-" else format(round(v, digits), big.mark = ",", scientific = FALSE, trim = TRUE)
+    if (is.na(v)) "-" else if (digits > 8) format(signif(v, 4))              # 1.2e-12: too long as a decimal number
+    else format(round(v, digits), big.mark = ",", scientific = FALSE, trim = TRUE)
   }, character(1))
   unname(out)
+}
+
+# Rounded to `digits` decimals, but a small number keeps three digits: 0.00512, not 0.01.
+# Numbers that are only round-off (compared with the largest one in x) become 0.
+round_small <- function(x, digits = 2) {
+  size <- max(0, abs(x[is.finite(x)]))
+  small <- is.finite(x) & abs(x) < 10^(1 - digits) & abs(x) > 1e-12 * size
+  ifelse(small, signif(x, 3), round(x, digits))
+}
+
+# The same as text, for the results of the layout, location and inventory tabs.
+num_text <- function(x, digits = 2) {
+  if (length(x) == 0) return("-")
+  unname(vapply(round_small(x, digits), function(v) {
+    if (is.na(v)) "-" else if (v != 0 && abs(v) < 1e-4) format(v, scientific = TRUE)
+    else format(v, big.mark = ",", scientific = FALSE, trim = TRUE)
+  }, character(1)))
 }
 
 
@@ -446,7 +594,7 @@ home_ui <- function() {
 # 5) HOW TO USE AND GROUP MEMBERS
 # ---------------------------------------------------------------------
 how_to_ui <- function() {
-  steps <- c("Choose a method from the menu on the left (or click a module on the Home page).",
+  steps <- c("Choose a method from the menu (or click a module on the Home page).",
              "Have many files? Load them all (or a whole folder) once in 'Data Library', then pick a dataset in any tab.",
              "Upload an Excel (.xlsx) or .csv file and pick the data column.",
              "Enter the parameters or let the app search for the best values.",

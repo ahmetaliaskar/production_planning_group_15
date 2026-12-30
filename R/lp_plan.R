@@ -100,7 +100,7 @@ lp_plan_ui <- function(id) {
     conditionalPanel("input.allow_ot", ns = ns,
       numericInput(ns("ot_limit"), "Overtime limit (% of regular capacity, 0 = no limit)",
                    value = 0, min = 0)),
-    checkboxInput(ns("allow_idle"), "Allow idle time", value = TRUE),
+    checkboxInput(ns("allow_idle"), "Allow idle time", value = FALSE),
     checkboxInput(ns("allow_sub"), "Allow subcontracting", value = FALSE),
     conditionalPanel("input.allow_sub", ns = ns,
       numericInput(ns("sub_limit"), "Subcontracting limit per period (units, 0 = no limit)",
@@ -132,23 +132,27 @@ lp_plan_server <- function(id, ap) {
 
     result <- reactive({
       a <- ap_require(ap)
+      validate(need(!isTRUE(input$allow_ot) || num(input$ot_limit) >= 0, "The overtime limit cannot be negative."),
+               need(!isTRUE(input$allow_sub) || num(input$sub_limit) >= 0, "The subcontracting limit cannot be negative."))
       solve <- function(fixed = NULL) {
         lp_plan_solve(a, isTRUE(input$allow_ot), num(input$ot_limit),
                       isTRUE(input$allow_idle), isTRUE(input$allow_sub),
                       num(input$sub_limit), fixed)
       }
-      s <- solve()
-      validate(need(!is.null(s), "The LP has no feasible solution with these options."))
-      original <- ap_build_plan(a, s$W, s$O, s$U, s$S)
-      r <- ap_with_rounding(original, function() {
-        s2 <- solve(ceiling(s$W - 1e-6))
-        validate(need(!is.null(s2), "No feasible plan with the rounded workforce."))
-        ap_build_plan(a, ceiling(s$W - 1e-6), s2$O, s2$U, s2$S)
-      })
+      # the LP always has a feasible plan (enough workers can be hired), so a failure is numerical
+      solved_plan <- function(fixed = NULL) {
+        s <- solve(fixed)
+        plan <- if (!is.null(s)) ap_build_plan(a, if (is.null(fixed)) s$W else fixed, s$O, s$U, s$S)
+        validate(need(!is.null(s) && !ap_shortage(plan), "The LP solver could not solve this problem: the numbers are too different in size. Check K, the demand and the costs."))
+        plan
+      }
+      original <- solved_plan()
+      r <- ap_with_rounding(original, function() solved_plan(whole_workers(original$Workers, a$K * a$days)))
       r$title <- "Linear programming plan"
       k <- a$costs
       free <- c("overtime" = isTRUE(input$allow_ot) && k$ot == 0,
-                "subcontracting" = isTRUE(input$allow_sub) && k$sub == 0)
+                "subcontracting" = isTRUE(input$allow_sub) && k$sub == 0,
+                "idle time" = isTRUE(input$allow_idle) && k$idle == 0)
       if (any(free)) {
         r$note <- paste0("Warning: the cost of ", paste(names(free)[free], collapse = " and "),
                          " is 0 in 'Data and Costs', so the LP can use it for free. ", r$note)

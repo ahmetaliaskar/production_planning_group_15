@@ -26,7 +26,7 @@ pairwise_exchange_solve <- function(xy, flow) {
   repeat {
     new_cost <- apply(pairs, 1, function(p) { z <- xy; z[p, ] <- z[rev(p), ]; layout_cost(z, flow) })
     best <- which.min(new_cost)
-    better <- new_cost[best] < cost - 1e-9 * max(1, cost)
+    better <- new_cost[best] < cost * (1 - 1e-12)                          # more than the last digits
     iterations[[length(iterations) + 1]] <-
       list(before = cost, pairs = pairs, cost = new_cost, applied = if (better) best else NA)
     if (!better) break
@@ -60,7 +60,7 @@ pairwise_exchange_ui <- function(id) {
       div(class = "result-title", "Pairwise exchange (CRAFT idea)"),
       uiOutput(ns("summary")),
       uiOutput(ns("kpis")),
-      plotOutput(ns("plot"), height = "340px"),
+      plotOutput(ns("plot"), height = "auto"),
       table_head("Centroids before and after", excel_button(ns("download"))),
       uiOutput(ns("final_table")),
       h4("Candidate exchanges in every iteration"),
@@ -89,7 +89,10 @@ pairwise_exchange_server <- function(id) {
       if (!identical(colnames(flow$values()), dep)) flow$set(resize_grid(flow$values(), length(dep), dep), dep)
     })
     observeEvent(input$example, { centroids$set(ex$centroids); flow$set(ex$flow, colnames(ex$flow)) })
-    observeEvent(input$clear, centroids$set(resize_grid(matrix("", 0, 0), 4, colnames(ex$centroids))))
+    observeEvent(input$clear, {
+      centroids$set(resize_grid(matrix("", 0, 0), 4, colnames(ex$centroids)))
+      dep <- colnames(flow$values()); flow$set(resize_grid(matrix("", 0, 0), length(dep), dep), dep)
+    })
 
     result <- reactive({
       dep <- departments()
@@ -106,28 +109,29 @@ pairwise_exchange_server <- function(id) {
     swaps <- function(r) unlist(lapply(r$iterations, function(it) if (!is.na(it$applied)) pair_name(r, it, it$applied)))
     output$summary <- render_summary(result, function(r) {
       s <- swaps(r)
-      if (length(s) == 0) return(paste0("No exchange reduces the cost: keep the layout, its cost is ", fmt_num(r$cost), "."))
-      paste0("Exchange ", paste(s, collapse = ", then "), "; the cost falls from ", fmt_num(r$start), " to ", fmt_num(r$cost),
-             " (", fmt_num(100 * (1 - r$cost / r$start), 1), "% lower).")
+      if (length(s) == 0) return(paste0("No exchange reduces the cost: keep the layout, its cost is ", num_text(r$cost), "."))
+      paste0("Exchange ", paste(s, collapse = ", then "), "; the cost falls from ", num_text(r$start), " to ", num_text(r$cost),
+             " (", num_text(100 * (1 - r$cost / r$start), 1), "% lower).")
     })
     output$kpis <- renderUI({
       r <- quiet(result)
-      div(class = "kpi-row", kpi_tile("Starting cost", fmt_num(r$start)), kpi_tile("Final cost", fmt_num(r$cost)),
-          kpi_tile("Cost reduction", fmt_num(r$start - r$cost)), kpi_tile("Exchanges applied", length(swaps(r))))
+      div(class = "kpi-row", kpi_tile("Starting cost", num_text(r$start)), kpi_tile("Final cost", num_text(r$cost)),
+          kpi_tile("Cost reduction", num_text(r$start - r$cost)), kpi_tile("Exchanges applied", length(swaps(r))))
     })
 
     output$plot <- renderPlot({
       r <- quiet(result)
-      par(mfrow = c(1, 2))
+      par(mfrow = if (plot_is_narrow()) c(2, 1) else c(1, 2))
       draw <- function(xy, title) {
         map_frame(r$first[, 1], r$first[, 2], main = title)
         moved <- rowSums(abs(xy - r$first)) > 0
         points(xy, pch = 21, cex = 4, col = NA, bg = ifelse(moved, app_colors$series[2], app_colors$series[1]))
-        text(xy, r$dep, col = if (max(nchar(r$dep)) <= 3) "#ffffff" else app_colors$ink, font = 2, cex = 0.85,
-             pos = if (max(nchar(r$dep)) <= 3) NULL else 3, offset = 1.1, xpd = TRUE)
+        if (max(nchar(r$dep)) <= 3) text(xy, r$dep, col = "#ffffff", font = 2, cex = 0.85, xpd = TRUE)
+        else point_labels(xy[, 1], xy[, 2], short_name(r$dep), size = 4, cex = 0.85, font = 2, col = app_colors$ink)
       }
       draw(r$first, "Starting centroids"); draw(r$xy, "Final centroids (moved = orange)")
-    }, bg = app_colors$plot_bg, res = 96)
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE,
+    height = function() if (isTRUE(session$clientData[[paste0("output_", session$ns("plot"), "_width")]] < 540)) 640 else 340)
 
     final_table <- function(r) data.frame(Department = r$dep, "Start x" = r$first[, 1], "Start y" = r$first[, 2],
                                           "Final x" = r$xy[, 1], "Final y" = r$xy[, 2], check.names = FALSE)
@@ -135,7 +139,7 @@ pairwise_exchange_server <- function(id) {
 
     iteration_table <- function(r, it) {
       k <- seq_along(it$cost)
-      data.frame(Exchange = vapply(k, function(i) pair_name(r, it, i), ""), Cost = it$cost, Change = it$cost - it$before,
+      data.frame(Exchange = vapply(k, function(i) pair_name(r, it, i), ""), Cost = it$cost, Change = ifelse(abs(it$cost - it$before) > 1e-12 * it$before, it$cost - it$before, 0),
                  Decision = ifelse(!is.na(it$applied) & k %in% it$applied, "best - applied", ""))
     }
     output$iterations <- renderUI({
@@ -143,9 +147,9 @@ pairwise_exchange_server <- function(id) {
       lapply(seq_along(r$iterations), function(i) {
         it <- r$iterations[[i]]; t <- iteration_table(r, it)
         div(class = "step",
-            p(class = "result-note", paste0("Iteration ", i, ": current cost ", fmt_num(it$before), ". ",
+            p(class = "result-note", paste0("Iteration ", i, ": current cost ", num_text(it$before), ". ",
               if (is.na(it$applied)) "No exchange reduces the cost, so the search stops." else
-                paste0("Best exchange ", pair_name(r, it, it$applied), " gives ", fmt_num(it$cost[it$applied]), "."))),
+                paste0("Best exchange ", pair_name(r, it, it$applied), " gives ", num_text(it$cost[it$applied]), "."))),
             result_table(t, marks = mark_rows(t, if (is.na(it$applied)) integer(0) else it$applied)))
       })
     })

@@ -54,7 +54,7 @@ holt_ui <- function(id) {
 holt_server <- function(id) {
   moduleServer(id, function(input, output, session) {
     demand <- series_input_server("data", example_column = "Trend")
-    observeEvent(demand(), suggest_initial_values(session, demand()))
+    on_change(function() as.numeric(demand()), function(d) suggest_initial_values(session, d))
 
     # The whole calculation for data d and horizon h (also used for the hold-out test)
     compute <- function(d, h) {
@@ -63,10 +63,8 @@ holt_server <- function(id) {
       S0 <- st[["level"]]; G0 <- st[["slope"]]
       search <- NULL
       if (input$mode == "manual") {
-        req(input$alpha, input$beta)
-        alpha <- input$alpha; beta <- input$beta
-        validate(need(alpha > 0 && alpha <= 1 && beta > 0 && beta <= 1,
-                      "alpha and beta must be in (0, 1]."))
+        typed <- smoothing_constants(input, c("alpha", "beta"))
+        alpha <- typed[["alpha"]]; beta <- typed[["beta"]]
       } else {
         search <- search_smoothing_constants(
           c("alpha", "beta"),

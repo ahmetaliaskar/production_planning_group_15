@@ -27,7 +27,8 @@ compare_plans_table <- function(ap, results) {
   })
   tab <- do.call(rbind, rows)
   tab <- tab[order(tab$Total), ]
-  # how far each plan is above the LP optimum (the LP is a lower bound for all plans)
+  # how far each plan is above the LP plan (only the LP with fractional workers is a
+  # lower bound for all plans; after rounding up another plan can be cheaper)
   lp_total <- tab$Total[tab$Plan == "Linear programming plan"]
   if (length(lp_total) == 1 && lp_total > 0) {
     tab[["Above LP (%)"]] <- round(100 * (tab$Total - lp_total) / lp_total, 1)
@@ -46,10 +47,14 @@ compare_plans_ui <- function(id) {
     sidebarPanel(
       formula_box(c("The total cost of every plan, side by side.",
                     "Whole-worker versions are compared.")),
-      helpText(strong("Why is the LP always the cheapest?"),
+      helpText(strong("Why is the LP nearly always the cheapest?"),
                "The LP minimizes the same total cost over all plans; the chase, level",
-               "and mixed plans are just some of those plans. So they can tie with the LP",
-               "but never beat it. Which heuristic comes closest depends on the costs -",
+               "and mixed plans are just some of those plans. So with fractional workers",
+               "they can tie with the LP but never beat it. Another plan can only be cheaper",
+               "here because the workers are rounded up to whole numbers, or because the",
+               "transportation method uses an option (overtime, subcontracting or idle time)",
+               "that is off in the LP tab.",
+               "Which heuristic comes closest depends on the costs -",
                "load an example to see it:"),
       selectInput(ns("example_key"), NULL,
                   choices = setNames(names(example_aggregate_scenarios()),
@@ -93,14 +98,10 @@ compare_plans_server <- function(id, ap, plans) {
     })
 
     output$kpis <- renderUI({
-      a <- tryCatch(ap(), error = function(e) NULL)
-      if (is.null(a)) {
-        return(empty_state("Drop the demand file here",
-                           "or click to choose it - it is loaded into the 'Data and Costs' tab.",
-                           aggregate = TRUE))
-      }
-      tab <- tryCatch(table(), error = function(e) NULL)
-      if (is.null(tab)) return(NULL)
+      a <- tryCatch(ap(), error = function(e) e)
+      if (inherits(a, "error") && !nzchar(conditionMessage(a))) return(ap_empty_state())
+      tab <- tryCatch(table(), error = function(e) e)
+      if (inherits(tab, "error")) return(warning_box(tab))
       worst <- tab$Total[nrow(tab)]
       div(class = "kpi-row",
           kpi_tile("Cheapest plan", tab$Plan[1], tab$Version[1]),
@@ -110,27 +111,14 @@ compare_plans_server <- function(id, ap, plans) {
     })
 
     output$bar_plot <- renderPlot({
-      tab <- table()
-      tab <- tab[rev(seq_len(nrow(tab))), ]           # cheapest at the top
-      v <- tab$Total
-      cols <- ifelse(seq_along(v) == length(v), app_colors$series[1], app_colors$bar_dim)
-      plot_setup(mar = c(3.5, 15, 2.6, 5))
-      plot(NA, xlim = c(0, max(v) * 1.18), ylim = c(0.5, length(v) + 0.5),
-           axes = FALSE, xlab = "", ylab = "")
-      title("Total cost by plan (lower is better)", adj = 0, line = 1.2)
-      abline(v = pretty(c(0, max(v))), col = app_colors$grid)
-      axis(1, at = pretty(c(0, max(v))), lwd = 0, lwd.ticks = 1,
-           labels = format(pretty(c(0, max(v))), big.mark = ",", scientific = FALSE))
-      rect(0, seq_along(v) - 0.35, v, seq_along(v) + 0.35, col = cols, border = NA)
-      axis(2, at = seq_along(v), labels = tab$Plan, lwd = 0, las = 1, cex.axis = 0.82)
-      text(v, seq_along(v), fmt_num(v, 0), pos = 4, cex = 0.78, col = app_colors$ink_2, xpd = TRUE)
-    }, bg = app_colors$plot_bg, res = 96)
+      plot_ranking(table()$Plan, table()$Total, "Total cost by plan (lower is better)", 0)
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
     output$table <- renderTable({
       tab <- table()
       tab$Plan <- ifelse(seq_len(nrow(tab)) == 1, paste("\u2605", tab$Plan), tab$Plan)
-      # hide cost items that are zero for every plan
-      zero <- vapply(tab, function(x) is.numeric(x) && all(abs(x) < 1e-9), logical(1))
+      # hide cost items that are zero for every plan (the total is always shown)
+      zero <- vapply(tab, function(x) is.numeric(x) && all(abs(x) < 1e-9), logical(1)) & names(tab) != "Total"
       tab <- tab[, !zero, drop = FALSE]
       if (!is.null(tab[["Above LP (%)"]])) tab[["Above LP (%)"]] <- format(tab[["Above LP (%)"]], nsmall = 1)
       tab

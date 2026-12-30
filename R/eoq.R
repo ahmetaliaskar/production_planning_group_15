@@ -22,7 +22,7 @@
 # Reorder point for a given (whole) order quantity. lambda per year, tau in years.
 reorder_point <- function(Q, lambda, tau) {
   demand <- lambda * tau                      # demand during the lead time
-  n <- floor(demand / Q + 1e-9)               # = floor(tau / T)
+  n <- demand / Q; n <- floor(n + min(1e-6, 1e-12 * n))        # = floor(tau / T); 1.9999999999999998 is 2
   R <- max(0, demand - n * Q)
   list(lead_demand = demand, on_way = n, R_exact = R, R = ceil_units(R))
 }
@@ -38,9 +38,8 @@ eoq_policy <- function(K, lambda, h, tau) {
 
 # "Order Q units when the stock falls to R units; this happens about every ..."
 order_sentence <- function(Q, rp, T, work_days, price = NULL) {
-  s <- function(n) if (n == 1) "" else "s"
-  paste0("Order ", fmt_num(Q), " unit", s(Q), price, " when the stock on hand falls to ", fmt_num(rp$R), " unit", s(rp$R),
-         if (rp$on_way > 0) paste0(" (", rp$on_way, " earlier order", s(rp$on_way), " still on the way)"),
+  paste0("Order ", units_text(Q), price, " when the stock on hand falls to ", units_text(rp$R),
+         if (rp$on_way > 0) paste0(" (", num_text(rp$on_way), " earlier order", if (rp$on_way != 1) "s", " still on the way)"),
          "; this happens about every ", time_text(T, work_days), ".")
 }
 
@@ -56,17 +55,17 @@ plot_inventory_eoq <- function(Q, lambda, tau, rp, work_days) {
     lines(rep(k * T * f, 2), c(0, Q), col = app_colors$series[1], lwd = 1.3)
   }
   abline(h = rp$R, col = app_colors$series[2], lty = 2)
-  arrive <- seq_len(cycles + rp$on_way + 1) * T; placed <- arrive - tau
-  ok <- placed >= -1e-9 & placed < end - 1e-9
+  arrive <- (rp$on_way + 0:(cycles + 1)) * T; placed <- arrive - tau      # only the orders placed in the picture
+  ok <- placed >= -1e-9 * T & placed < end - 1e-9 * T
   points(placed[ok] * f, rep(rp$R_exact, sum(ok)), pch = 21, bg = app_colors$series[2], col = app_colors$ink, cex = 1.4)
   first <- which(ok)[1]                       # one lead time is drawn as an example
-  if (tau > 0 && !is.na(first)) {
-    x <- c(placed[first], min(arrive[first], end)) * f; y <- Q * 1.07
+  x <- c(placed[first], min(arrive[first], end)) * f; y <- Q * 1.07
+  if (!is.na(first) && diff(x) > 0.015 * end * f) {                       # a shorter arrow cannot be seen
     arrows(x[1], y, x[2], y, length = 0.07, code = if (arrive[first] <= end) 3 else 1, col = app_colors$ink_2)
-    text(mean(x), y, "lead time", pos = 3, offset = 0.25, cex = 0.75, col = app_colors$ink_2)
+    text_inside(mean(x), y, "lead time", cex = 0.75, pos = 3, offset = 0.25, col = app_colors$ink_2)
   }
   plot_legend(c("Stock on hand", "Order is placed", "Reorder point R"), app_colors$series[c(1, 2, 2)],
-              pch = c(NA, 16, NA), lty = c(1, NA, 2), ncol = 3)
+              pch = c(NA, 16, NA), lty = c(1, NA, 2))
 }
 
 
@@ -125,30 +124,32 @@ eoq_server <- function(id) {
     output$kpis <- renderUI({
       r <- quiet(result)
       div(class = "kpi-row",
-          kpi_tile("Order quantity Q", fmt_num(r$Q), "units per order"),
-          kpi_tile("Reorder point R", fmt_num(r$R), paste0("units on hand", if (r$on_way > 0) paste0(", ", r$on_way, " on the way"))),
-          kpi_tile("Orders per year", fmt_num(1 / r$T)),
-          kpi_tile("Annual cost", fmt_num(r$costs[["total"]]), "ordering + holding"))
+          kpi_tile("Order quantity Q", num_text(r$Q), "units per order"),
+          kpi_tile("Reorder point R", num_text(r$R), paste0("units on hand", if (r$on_way > 0) paste0(", ", num_text(r$on_way), " on the way"))),
+          kpi_tile("Orders per year", num_text(1 / r$T)),
+          kpi_tile("Annual cost", num_text(r$costs[["total"]]), "ordering + holding"))
     })
     output$plot <- renderPlot({
       r <- quiet(result); plot_inventory_eoq(r$Q, r$lambda, r$tau, r, r$wd)
-    }, bg = app_colors$plot_bg, res = 96)
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
     output$result_table <- renderUI({
       r <- quiet(result)
       result_table(data.frame(
         Result = c("Order quantity Q", "Orders per year", "Time between orders", "Annual ordering cost", "Annual holding cost", "Annual total cost",
                    "Lead time demand \u03bb\u03c4 (stock on hand + on the way)", "Orders on the way when ordering", "Reorder point R (stock on hand)"),
-        "Exact" = c(fmt_num(c(r$Q_exact, 1 / r$T_exact)), time_text(r$T_exact, r$wd), fmt_num(r$costs_exact), "", "", ""),
-        "Rounded policy (whole units)" = c(fmt_num(c(r$Q, 1 / r$T)), time_text(r$T, r$wd), fmt_num(r$costs), fmt_num(c(r$lead_demand, r$on_way, r$R))),
+        "Exact" = c(num_text(c(r$Q_exact, 1 / r$T_exact)), time_text(r$T_exact, r$wd), num_text(r$costs_exact), "", "", ""),
+        "Rounded policy (whole units)" = c(num_text(c(r$Q, 1 / r$T)), time_text(r$T, r$wd), num_text(r$costs), num_text(c(r$lead_demand, r$on_way, r$R))),
         check.names = FALSE))
     })
     output$reorder_note <- renderUI({
       r <- quiet(result)
-      p(class = "result-note", if (r$on_way == 0)
-        "The lead time is shorter than the time between orders, so no earlier order is on the way when an order is placed." else
-        paste0("The lead time is ", fmt_num(r$tau / r$T), " cycles long, so ", r$on_way, " earlier order(s) are still on the way when an order is placed. ",
-               "Only the rest of the lead time demand must come from the shelf: R = \u03bb\u03c4 - nQ = ", fmt_num(r$lead_demand), " - ", r$on_way,
-               " x ", fmt_num(r$Q), " = ", fmt_num(r$R_exact), if (r$R_exact != r$R) paste0(", rounded up to ", fmt_num(r$R)), " units."))
+      p(class = "result-note", "Q and R are rounded up to whole units.",
+        rounding_note(r$Q_exact, r$Q, function(Q) r$K * r$lambda / Q + r$h * Q / 2, "would cost"), if (r$on_way == 0)
+        " The lead time is shorter than the time between orders, so no earlier order is on the way when an order is placed." else
+        paste0(" The lead time is ", count_text(r$tau / r$T, "cycle"), " long, so ", if (r$on_way == 1) "1 earlier order is" else paste(num_text(r$on_way), "earlier orders are"),
+               " still on the way when an order is placed. ",
+               "Only the rest of the lead time demand must come from the shelf: R = \u03bb\u03c4 - nQ = ", num_text(r$lead_demand), " - ", num_text(r$on_way),
+               " x ", num_text(r$Q), " = ", units_text(r$R_exact), if (r$R_exact != r$R) paste0(", rounded up to ", units_text(r$R)), "."))
     })
     output$converted <- renderUI({
       r <- quiet(result)
@@ -164,18 +165,17 @@ eoq_server <- function(id) {
       from_screen <- screen_values_note(it, list("K" = "order_cost", "holding cost" = c("hold_h", "hold_i"), "lead time" = "lead"))
       unit <- if (is.null(it$lead) || is.null(store()$lead_unit)) input$lead_unit else store()$lead_unit
       lead <- item_or_screen(it, "lead", function() check_number(input$lead, "The lead time", TRUE) / per_year(input$lead_unit, wd) * per_year(unit, wd))
-      rows <- lapply(seq_len(nrow(it)), function(i) {
-        base <- data.frame("Item code" = it$item[i], "Annual demand" = it$demand[i], K = K[i], h = h[i], lead = lead[i], check.names = FALSE)
-        names(base)[5] <- paste0("Lead time (", unit, "s)")
-        if (!all(c(it$demand[i], K[i], h[i]) > 0))
-          return(cbind(base, data.frame("Order quantity Q" = NA, "Reorder point R" = NA, "Orders on the way" = NA, "Orders per year" = NA,
-                                        "Ordering cost" = NA, "Holding cost" = NA, "Total annual cost" = NA, Note = "demand, K and h must be larger than 0", check.names = FALSE)))
-        p <- eoq_policy(K[i], it$demand[i], h[i], lead[i] / per_year(unit, wd))
-        cbind(base, data.frame("Order quantity Q" = p$Q, "Reorder point R" = p$R, "Orders on the way" = p$on_way, "Orders per year" = round(1 / p$T, 2),
-                               "Ordering cost" = round(p$costs[["ordering"]], 2), "Holding cost" = round(p$costs[["holding"]], 2),
-                               "Total annual cost" = round(p$costs[["total"]], 2), Note = from_screen[i], check.names = FALSE))
-      })
-      do.call(rbind, rows)
+      ok <- it$demand > 0 & K > 0 & h > 0
+      p <- lapply(which(ok), function(i) eoq_policy(K[i], it$demand[i], h[i], lead[i] / per_year(unit, wd)))
+      column <- function(f) { x <- rep(NA_real_, nrow(it)); x[ok] <- vapply(p, f, numeric(1)); x }    # one result of every item
+      cost <- function(name) column(function(p) round_small(p$costs[[name]]))
+      out <- data.frame("Item code" = it$item, "Annual demand" = it$demand, K = K, h = h, lead = lead,
+                        "Order quantity Q" = column(function(p) p$Q), "Reorder point R" = column(function(p) p$R),
+                        "Orders on the way" = column(function(p) p$on_way), "Orders per year" = column(function(p) round_small(1 / p$T)),
+                        "Ordering cost" = cost("ordering"), "Holding cost" = cost("holding"), "Total annual cost" = cost("total"),
+                        Note = ifelse(ok, from_screen, "demand, K and h must be larger than 0"), check.names = FALSE)
+      names(out)[5] <- paste0("Lead time (", unit, "s)")
+      out
     })
     output$policy_block <- renderUI({
       req(store())

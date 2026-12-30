@@ -5,6 +5,7 @@ options(shiny.maxRequestSize = 50 * 1024^2)
 
 ui <- navbarPage("Group 15 - Production Planning",
                  theme = app_theme(),
+                 collapsible = TRUE,                # phones: the menu opens with a button
                  header = tagList(app_css(), app_style_css(), app_dropzone_js(), app_help_js(), app_nav_js(), grid_input_js(),
                                   app_style_js()),
                  tabPanel("Home", home_ui()),

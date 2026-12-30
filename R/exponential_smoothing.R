@@ -51,17 +51,15 @@ exponential_smoothing_ui <- function(id) {
 exponential_smoothing_server <- function(id) {
   moduleServer(id, function(input, output, session) {
     demand <- series_input_server("data", example_column = "Stationary")
-    observeEvent(demand(), suggest_initial_values(session, demand()))
+    on_change(function() as.numeric(demand()), function(d) suggest_initial_values(session, d))
 
     # The whole calculation for data d and horizon h (also used for the hold-out test)
     compute <- function(d, h) {
       n <- length(d)
-      S0 <- initial_values(input, d)[["level"]]
+      S0 <- initial_values(input, d, slope = FALSE)[["level"]]
       search <- NULL
       if (input$mode == "manual") {
-        req(input$alpha)
-        alpha <- input$alpha
-        validate(need(alpha > 0 && alpha <= 1, "alpha must be in (0, 1]."))
+        alpha <- smoothing_constants(input, "alpha")[["alpha"]]
       } else {
         search <- search_parameters(
           data.frame(alpha = seq(0.01, 1, by = 0.01)),

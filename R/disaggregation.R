@@ -30,21 +30,39 @@ disaggregation_split <- function(X, setup, demand, lower, upper) {
   y_of(hi)
 }
 
-# Reads the family table typed in the text box.
+# Reads the family table typed in the text box (or pasted from Excel). The line with
+# the column names is optional; an empty bound means no bound (0 and Inf).
 parse_families <- function(text) {
-  df <- utils::read.csv(text = text, strip.white = TRUE, check.names = FALSE)
-  validate(need(ncol(df) >= 3, "Give at least: Family, Setup cost, Demand."))
-  out <- data.frame(Family = as.character(df[[1]]),
-                    Setup = as_number(df[[2]]),
-                    Demand = as_number(df[[3]]),
-                    Lower = if (ncol(df) >= 4) as_number(df[[4]]) else 0,
-                    Upper = if (ncol(df) >= 5) as_number(df[[5]]) else Inf)
-  out$Lower[is.na(out$Lower)] <- 0
-  out$Upper[is.na(out$Upper)] <- Inf
-  validate(need(all(!is.na(out$Setup) & !is.na(out$Demand)),
-                "Setup cost and demand must be numbers."),
-           need(all(out$Setup > 0 & out$Demand > 0), "The setup cost and the demand of every family must be larger than 0."),
+  csv <- tryCatch(csv_cells(text), error = function(e) NULL)
+  validate(need(!is.null(csv) && ncol(csv$cells) >= 3,
+                "Type one family per line: Family, Setup cost, Demand, Lower bound, Upper bound."))
+  cells <- csv$cells
+  first <- unlist(cells[1, ]); note <- NULL
+  if (all(is.na(as_number(first[2:3])))) {                             # column names
+    cells <- cells[-1, , drop = FALSE]
+    # a family with two wrong numbers would look the same, so unusual names are shown to the user
+    if (!any(grepl("famil|product|item|cost|demand|bound|aile|\u00fcr\u00fcn|talep|maliyet", first, ignore.case = TRUE)))
+      note <- paste0("The first line (", paste(first[!is_blank(first)], collapse = ", "), ") was read as the column names.")
+  }
+  validate(need(nrow(cells) > 0, "Type at least one product family under the column names."),
+           need(all(is_blank(unlist(cells[-(1:5)]))), "A line has more than 5 values. Write the numbers without a thousands separator (1200, not 1,200)."))
+  out <- data.frame(Family = check_row_names(trimws(cells[[1]]), "family"))
+  value <- function(j, what, optional = NULL) {
+    typed <- if (j <= ncol(cells)) cells[[j]] else rep("", nrow(cells))
+    x <- as_number(typed, csv$decimal)
+    if (!is.null(optional)) x[is_blank(typed)] <- optional
+    bad <- which(is.na(x) | is.finite(x) & abs(x) > largest_number)
+    if (length(bad) > 0) validate(paste0("Family ", out$Family[bad[1]], ": the ", what, if (is_blank(typed[bad[1]])) " is missing."
+      else if (is.na(x[bad[1]])) paste0(" '", typed[bad[1]], "' is not a number.") else " is too large."))
+    x
+  }
+  out$Setup <- value(2, "setup cost"); out$Demand <- value(3, "demand")
+  out$Lower <- value(4, "lower bound", 0); out$Upper <- value(5, "upper bound", Inf)
+  validate(need(all(out$Setup > 0 & out$Demand > 0 & out$Setup * out$Demand > 0),
+                "The setup cost and the demand of every family must be larger than 0."),
+           need(all(out$Lower >= 0), "A lower bound cannot be negative."),
            need(all(out$Lower <= out$Upper), "A lower bound is larger than its upper bound."))
+  attr(out, "note") <- note
   out
 }
 
@@ -77,8 +95,9 @@ disaggregation_ui <- function(id) {
     ),
     mainPanel(
       div(class = "result-title", "Disaggregation with the square-root rule"),
-      h4("Square-root weights"),
-      tableOutput(ns("weight_table")),
+      uiOutput(ns("warning")),
+      div(class = "step", h4("Square-root weights"), tableOutput(ns("weight_table"))),
+      h4("Aggregate production split among families"),
       plotOutput(ns("split_plot"), height = "320px"),
       div(class = "table-head", h4("Production of each family by period"),
           downloadButton(ns("download"), "Download Excel", class = "btn-sm btn-outline-secondary")),
@@ -111,8 +130,8 @@ disaggregation_server <- function(id, ap, plans = list()) {
         s <- source_plan()
         setNames(pmax(ap_plan_production(s$plans[[1]]), 0), s$a$periods)
       } else {
-        x <- as_number(trimws(strsplit(input$X, ",")[[1]]))
-        validate(need(length(x) >= 1 && all(!is.na(x) & x >= 0),
+        x <- number_list(input$X)
+        validate(need(length(x) >= 1 && all(!is.na(x) & x >= 0 & x <= largest_number),
                       "Type the X values as non-negative numbers separated by commas."))
         setNames(x, paste("Period", seq_along(x)))
       }
@@ -127,30 +146,34 @@ disaggregation_server <- function(id, ap, plans = list()) {
       Y
     })
 
+    output$warning <- renderUI(tryCatch({ split(); note_box(attr(families(), "note")) }, error = warning_box))
+
     output$weight_table <- renderTable({
       f <- families()
       r <- sqrt(f$Setup * f$Demand)
       data.frame(Family = f$Family, "Setup cost K_j" = f$Setup, "Demand lambda_j" = f$Demand,
                  "sqrt(K_j lambda_j)" = round(r, 3), "Share (no bounds)" = round(r / sum(r), 4),
-                 "Lower a_j" = f$Lower, "Upper b_j" = f$Upper, check.names = FALSE)
+                 "Lower a_j" = f$Lower, "Upper b_j" = if (all(is.finite(f$Upper))) f$Upper else
+                   ifelse(is.finite(f$Upper), fmt_num(f$Upper), "no limit"), check.names = FALSE)
     })
 
     output$split_table <- renderTable({
       Y <- split(); x <- X(); f <- families()
-      out <- data.frame(Period = names(x), "Aggregate X" = x, round(Y, 2), check.names = FALSE)
-      out$Check <- ifelse(abs(rowSums(Y) - x) < 1e-6, "sum = X",
-                          ifelse(x < sum(f$Lower), "X below sum of lower bounds",
-                                 "X above sum of upper bounds"))
-      out
+      # the check compares the exact numbers; the table shows them with 2 decimals
+      check <- ifelse(abs(rowSums(Y) - x) < 1e-6 + 1e-12 * x, "sum = X",
+                      ifelse(x < sum(f$Lower), "X below sum of lower bounds",
+                             "X above sum of upper bounds"))
+      data.frame(Period = names(x), "Aggregate X" = x, round(Y, 2), Check = check, check.names = FALSE)
     })
 
     output$download <- downloadHandler(
       filename = function() "disaggregation_square_root_rule.xlsx",
       content = function(file) {
-        Y <- split(); x <- X()
+        Y <- split(); x <- X(); f <- families()
+        f$Upper[!is.finite(f$Upper)] <- NA                       # an empty cell = no limit
         writexl::write_xlsx(c(list(
-          Split = data.frame(Period = names(x), "Aggregate X" = x, round(Y, 3), check.names = FALSE),
-          Families = families()),
+          Split = data.frame(Period = names(x), "Aggregate X" = x, Y, check.names = FALSE),
+          Families = f),
           if (input$source == "plan") list(`Aggregate plan` = ap_display_plan(source_plan()$plans[[1]]), Costs = source_costs())), file)
       })
 
@@ -172,19 +195,19 @@ disaggregation_server <- function(id, ap, plans = list()) {
     output$source_costs <- renderTable(source_costs())
     output$source_plot <- renderPlot({
       s <- source_plan(); plot_cumulative(s$plans, s$a)
-    }, bg = app_colors$plot_bg, res = 96)
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
 
     output$split_plot <- renderPlot({
       Y <- split()
-      cols <- app_colors$series[(seq_len(ncol(Y)) - 1) %% 8 + 1]
+      cols <- many_colors(ncol(Y))
       plot_setup(mar = c(3, 5.2, 2.6, 1))
       yr <- c(0, max(rowSums(Y)) * 1.15)
       bp <- barplot(t(Y), plot = FALSE)
-      plot_frame(range(bp) + c(-0.7, 0.7), yr, ylab = "Units", xaxt = "n",
-                 main = "Aggregate production split among families")
-      barplot(t(Y), names.arg = names(X()), col = cols, border = app_colors$plot_bg, add = TRUE,
-              axes = FALSE, cex.names = 0.85)
-      plot_legend(colnames(Y), cols, pch = 15, lty = NA, lwd = NA)
-    }, bg = app_colors$plot_bg, res = 96)
+      plot_frame(range(bp) + c(-0.7, 0.7), yr, ylab = "Units", xaxt = "n")
+      barplot(t(Y), names.arg = rep("", nrow(Y)), col = cols, border = app_colors$plot_bg, add = TRUE,
+              axes = FALSE)
+      bottom_axis(as.vector(bp), names(X()), ticks = FALSE)
+      plot_legend(short_name(colnames(Y)), cols, pch = 15, lty = NA, lwd = NA)
+    }, bg = app_colors$plot_bg, res = 96, execOnResize = TRUE)
   })
 }
